@@ -6,7 +6,7 @@ Ao aprovar, o script marca a linha em **Solicitações** como `Aprovada` e cria 
 
 A ação `complete` conclui uma demanda `P-xx`. Em **Acompanhamento** ela grava `Situação` = `Concluído` e `Data de conclusão` = hoje (America/Sao_Paulo). Em **Realizadas** ela acrescenta uma linha com o mesmo ID, o título, o próximo passo, `Sistema` = `Eventos UJUMP`, a data de hoje, `Situação` = `Concluído` e a observação de quem concluiu. Não preenche nível nem créditos, para não alterar a soma da franquia.
 
-O `health` continua devolvendo `ok` e `ready`, e também lista `actions` e `version`. A versão desta cópia é `2026-11-28-financeiro`. As ações são `health`, `people`, `login`, `approve`, `reject`, `complete`, `payment` e `payment_void`.
+O `health` continua devolvendo `ok` e `ready`, e também lista `actions` e `version`. A versão desta cópia é `2026-11-28-notify-scope`. Os avisos usam um caminho relativo (`?tab=ativas`). O service worker cola esse caminho no escopo do app, então um `/?tab=` antigo não abre a raiz do GitHub Pages. As ações são `health`, `people`, `login`, `approve`, `reject`, `complete`, `payment` e `payment_void`.
 
 ## Pagamentos
 

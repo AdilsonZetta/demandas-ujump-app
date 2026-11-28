@@ -15,7 +15,7 @@ var STATUS_PAYMENT = "Ativo";
 var STATUS_VOID = "Estornado";
 var CREDIT_BRL = 30;
 var ACTIONS = ["health", "people", "login", "approve", "reject", "complete", "payment", "payment_void"];
-var SCRIPT_VERSION = "2026-11-28-financeiro";
+var SCRIPT_VERSION = "2026-11-28-notify-scope";
 var PAYMENT_HEADERS = ["ID", "Data", "Valor", "Lançado por", "Observação", "Status"];
 var USERS_SHEET = "Usuários";
 var REQUEST_HEADERS = [
@@ -157,7 +157,7 @@ function approve_(data) {
       sheet.getRange(found.row, map.note).setValue(previous ? previous + "\n" + comment : comment);
     }
     if (map.created) sheet.getRange(found.row, map.created).setValue(itemId);
-    notify_("Pedido aprovado", found.id + " virou " + itemId, "/?tab=ativas&id=" + encodeURIComponent(itemId));
+    notify_("Pedido aprovado", found.id + " virou " + itemId, "?tab=ativas&id=" + encodeURIComponent(itemId));
     return { ok: true, id: found.id, status: STATUS_APPROVED, itemId: itemId };
   });
 }
@@ -183,7 +183,7 @@ function reject_(data) {
       var previous = String(sheet.getRange(found.row, map.note).getDisplayValue() || "").trim();
       sheet.getRange(found.row, map.note).setValue(previous ? previous + "\n" + comment : comment);
     }
-    notify_("Pedido recusado", found.id + (name ? " · " + name : ""), "/?tab=aprovar");
+    notify_("Pedido recusado", found.id + (name ? " · " + name : ""), "?tab=aprovar");
     return { ok: true, id: found.id, status: STATUS_REJECTED };
   });
 }
@@ -211,7 +211,7 @@ function complete_(data) {
     notify_(
       "Demanda concluída",
       found.id + " · " + (found.title || "") + (name ? " · " + name : ""),
-      "/?tab=concluidas&id=" + encodeURIComponent(found.id)
+      "?tab=concluidas&id=" + encodeURIComponent(found.id)
     );
     return {
       ok: true,
@@ -250,7 +250,7 @@ function payment_(data) {
     notify_(
       "Pagamento registrado: " + formatMoney_(amount),
       id + (name ? " · " + name : "") + (note ? " · " + note : ""),
-      "/?tab=financeiro"
+      "?tab=financeiro"
     );
     return { ok: true, id: id, amount: amount, date: Utilities.formatDate(when, Session.getScriptTimeZone() || "America/Sao_Paulo", "dd/MM/yyyy"), status: STATUS_PAYMENT };
   });
@@ -741,7 +741,7 @@ function notify_(title, body, url) {
         action: "send",
         title: title,
         body: body,
-        url: url || "/?tab=ativas",
+        url: url || "?tab=ativas",
         tag: "ujump",
       }),
       muteHttpExceptions: true,
@@ -787,7 +787,7 @@ function notifyNewRequests_() {
     if (status.indexOf("aprov") !== -1 || status.indexOf("recus") !== -1) continue;
     var title = map.title ? String(values[i][map.title - 1] || "").trim() : id;
     fresh.push(id);
-    notify_("Nova demanda para aprovar", id + " · " + title, "/?tab=aprovar");
+    notify_("Nova demanda para aprovar", id + " · " + title, "?tab=aprovar");
   }
   if (!fresh.length) return;
   var next = known.concat(fresh).slice(-200);
@@ -810,7 +810,7 @@ function notifyDailyDeadlines_() {
   var parts = [];
   if (counts.overdue) parts.push(counts.overdue + (counts.overdue === 1 ? " atrasada" : " atrasadas"));
   if (counts.tomorrow) parts.push(counts.tomorrow + (counts.tomorrow === 1 ? " vence amanhã" : " vencem amanhã"));
-  notify_("Prazos de hoje", parts.join(" · "), "/?tab=ativas");
+  notify_("Prazos de hoje", parts.join(" · "), "?tab=ativas");
 }
 
 function deadlineCounts_(sheet) {

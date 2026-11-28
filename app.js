@@ -4,6 +4,8 @@
   var SHEET_ID = "1ShHyseBI4PANomqr2oaHipg-GZYTsfbM4gBuggFmeZ4";
   var DATA_CACHE = "ujump-data-v1";
   var CALLBACK = "__ujumpGviz";
+  var POLL_MS = 18000;
+  var UPDATE_MS = 60000;
   var logic = window.UjumpLogic;
 
   var state = {
@@ -15,6 +17,11 @@
     offline: false,
     loading: false,
     savingId: "",
+    signature: "",
+    syncedAt: 0,
+    chipScroll: 0,
+    revealChip: false,
+    updateReady: false,
     notice: "",
     noticeTone: "",
     push: "off",
@@ -29,6 +36,9 @@
   var els = {};
   var inflight = null;
   var queued = null;
+  var pollTimer = null;
+  var updateTimer = null;
+  var swRegistration = null;
   var ptrStart = null;
   var ptrDistance = 0;
 
@@ -254,40 +264,73 @@
     button.classList.toggle("is-loading", loading);
   }
 
+  function modelSignature(model) {
+    function itemBits(item) {
+      var due = item.due || {};
+      return [item.id, item.title, item.status, item.dueRaw, item.next, item.registered, item.closed, due.kind, due.label];
+    }
+    return JSON.stringify({
+      items: (model.items || []).map(itemBits),
+      requests: model.requests || [],
+      done: model.doneLog || [],
+      payments: model.payments || [],
+      summary: model.summary || {},
+      creditRate: model.creditRate,
+      offline: !!state.offline,
+    });
+  }
+
+  function rememberChipScroll() {
+    var bar = document.querySelector(".chips");
+    if (bar) state.chipScroll = bar.scrollLeft;
+  }
+
   async function doRefresh(options) {
-    var quiet = options && options.quiet && state.model;
+    var quiet = !!(options && options.quiet && state.model);
+    var scrollY = window.scrollY;
+    rememberChipScroll();
     if (!quiet) setLoading(true);
-    else setLoading(true);
     try {
       var model = await fetchModel();
-      var online = await canPing();
-      state.model = prepareModel(model);
-      state.offline = !online;
+      var prepared = prepareModel(model);
+      state.offline = false;
+      var nextSig = modelSignature(prepared);
+      var changed = nextSig !== state.signature;
+      state.model = prepared;
+      state.signature = nextSig;
+      state.syncedAt = Date.now();
       await persistModel(model);
-      render();
-      announce(state.offline
-        ? "Sem conexão. Mostrando a última leitura salva."
-        : "Demandas atualizadas.");
+      if (changed) {
+        render();
+        if (quiet) window.scrollTo(0, scrollY);
+      }
+      paintSyncLabel();
+      if (!quiet) announce("Demandas atualizadas.");
     } catch (error) {
       var cached = await readModel();
-      if (cached && cached.items) {
+      if (!state.model && cached && cached.items) {
         state.model = prepareModel(cached);
         state.offline = true;
+        state.signature = modelSignature(state.model);
         render();
         announce("Sem conexão. Mostrando a última leitura salva.");
       } else if (!state.model) {
         renderFatal(error);
         announce("Não foi possível ler a planilha.");
-      } else {
+      } else if (!state.offline) {
         state.offline = true;
+        state.signature = modelSignature(state.model);
         render();
+        if (quiet) window.scrollTo(0, scrollY);
       }
+      paintSyncLabel();
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }
 
   function requestRefresh(options) {
+    schedulePoll();
     if (inflight) {
       queued = options || queued || { quiet: true };
       return inflight;
@@ -301,6 +344,38 @@
       }
     });
     return inflight;
+  }
+
+  function schedulePoll() {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+    if (document.hidden) return;
+    pollTimer = setTimeout(function () {
+      pollTimer = null;
+      if (document.hidden) return;
+      requestRefresh({ quiet: true });
+    }, POLL_MS);
+  }
+
+  function syncLabel() {
+    if (state.offline) return "Sem conexão";
+    if (!state.syncedAt) return "Lendo a planilha";
+    var seconds = Math.max(0, Math.round((Date.now() - state.syncedAt) / 1000));
+    if (seconds < 5) return "Atualizado agora";
+    if (seconds < 60) return "Atualizado há " + seconds + " s";
+    var minutes = Math.round(seconds / 60);
+    if (minutes < 60) return minutes === 1 ? "Atualizado há 1 min" : "Atualizado há " + minutes + " min";
+    var hours = Math.floor(minutes / 60);
+    return hours === 1 ? "Atualizado há 1 h" : "Atualizado há " + hours + " h";
+  }
+
+  function paintSyncLabel() {
+    if (!els || !els.updated) return;
+    var text = syncLabel();
+    if (!state.offline && els.updated.textContent !== text) els.updated.textContent = text;
+    if (state.offline && els.updated.textContent !== text) els.updated.textContent = text;
+    var note = document.getElementById("resumo-sync");
+    if (note && note.textContent !== text) note.textContent = text;
   }
 
   function formatSavedAt(iso) {
@@ -382,6 +457,8 @@
     head.appendChild(el("div", "mark", "U"));
     head.appendChild(el("p", "profile-name", "Demandas"));
     head.appendChild(el("p", "profile-sub", "Grupo Zetta"));
+    head.appendChild(el("p", "profile-sync", syncLabel()));
+    head.lastChild.id = "resumo-sync";
     var banner = el("article", "verify");
     var check = el("div", "verify-check");
     check.appendChild(iconRow('<path d="m8 12.5 2.5 2.5L16 9.5"/>'));
@@ -551,14 +628,17 @@
         try { localStorage.removeItem("ujump-approval-pin"); } catch (e) { /* ignore */ }
         showToast("PIN incorreto. Tente de novo.", "err");
         state.savingId = "";
+        maybeApplyUpdate();
         return;
       }
       if (!result || result.ok === false) throw new Error((result && result.error) || "Não foi possível salvar.");
       showToast(action === "payment_void" ? (item.id + " estornado") : ("Pagamento registrado: " + logic.formatBRL(form.amount)), "ok");
       state.savingId = "";
+      maybeApplyUpdate();
       await requestRefresh({ quiet: true });
     } catch (error) {
       state.savingId = "";
+      maybeApplyUpdate();
       showToast(error && error.message ? error.message : "Não foi possível salvar.", "err");
     }
   }
@@ -895,6 +975,56 @@
     var sheet = $("sheet");
     sheet.classList.remove("is-open");
     sheet.hidden = true;
+    setTimeout(maybeApplyUpdate, 0);
+  }
+
+  function isSheetOpen() {
+    var sheet = $("sheet");
+    return !!(sheet && !sheet.hidden);
+  }
+
+  function paintUpdating(show) {
+    var note = $("app-update");
+    if (note) note.hidden = !show;
+  }
+
+  function maybeApplyUpdate() {
+    if (!state.updateReady) return;
+    if (state.savingId || isSheetOpen() || state.view === "login") {
+      paintUpdating(true);
+      return;
+    }
+    paintUpdating(true);
+    state.updateReady = false;
+    window.location.reload();
+  }
+
+  function checkForAppUpdate() {
+    if (!swRegistration || !swRegistration.update) return;
+    swRegistration.update().catch(function () { /* sem rede */ });
+  }
+
+  function scheduleUpdateChecks() {
+    clearInterval(updateTimer);
+    updateTimer = null;
+    if (document.hidden || !swRegistration) return;
+    updateTimer = setInterval(function () {
+      if (document.hidden) return;
+      checkForAppUpdate();
+    }, UPDATE_MS);
+  }
+
+  function watchServiceWorker() {
+    if (!("serviceWorker" in navigator)) return;
+    var hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange", function () {
+      if (!hadController) {
+        hadController = true;
+        return;
+      }
+      state.updateReady = true;
+      maybeApplyUpdate();
+    });
   }
 
   function openDecisionSheet(action, request) {
@@ -1113,6 +1243,7 @@
         try { localStorage.removeItem("ujump-approval-pin"); } catch (e) { /* ignore */ }
         showToast("PIN incorreto. Tente de novo.", "err");
         state.savingId = "";
+        maybeApplyUpdate();
         renderList();
         return decide(action, request);
       }
@@ -1126,10 +1257,12 @@
           ? request.id + " concluída."
           : request.id + " recusado.", "ok");
       state.savingId = "";
+      maybeApplyUpdate();
       render();
       await requestRefresh({ quiet: true });
     } catch (error) {
       state.savingId = "";
+      maybeApplyUpdate();
       showToast(error && error.message ? error.message : "Não foi possível salvar a decisão.", "err");
       renderList();
     }
@@ -1235,7 +1368,35 @@
     }
   }
 
+  function paintChipFades(wrap, bar) {
+    if (!wrap || !bar) return;
+    var max = bar.scrollWidth - bar.clientWidth;
+    wrap.classList.toggle("can-left", bar.scrollLeft > 4);
+    wrap.classList.toggle("can-right", max - bar.scrollLeft > 4);
+  }
+
+  function scrollChipIntoView(bar) {
+    var active = bar.querySelector(".is-on");
+    if (!active) return;
+    var barRect = bar.getBoundingClientRect();
+    var chipRect = active.getBoundingClientRect();
+    var delta = chipRect.left - barRect.left - (bar.clientWidth - chipRect.width) / 2;
+    bar.scrollTo({ left: Math.max(0, bar.scrollLeft + delta), behavior: "smooth" });
+  }
+
+  function settleChips(bar) {
+    if (!bar) return;
+    if (state.revealChip) {
+      scrollChipIntoView(bar);
+      state.revealChip = false;
+    } else if (state.chipScroll) {
+      bar.scrollLeft = state.chipScroll;
+    }
+    paintChipFades(bar.parentElement, bar);
+  }
+
   function urgencyChips() {
+    var wrap = el("div", "chips-wrap");
     var bar = el("div", "chips");
     [["", "Todas"], ["overdue", "Atrasadas"], ["today", "Hoje"], ["tomorrow", "Amanhã"], ["soon", "Semana"], ["confirm", "A confirmar"]].forEach(function (pair) {
       var button = document.createElement("button");
@@ -1244,11 +1405,17 @@
       button.textContent = pair[1];
       button.addEventListener("click", function () {
         state.urgency = state.urgency === pair[0] ? "" : pair[0];
+        state.revealChip = true;
         renderList();
       });
       bar.appendChild(button);
     });
-    return bar;
+    bar.addEventListener("scroll", function () {
+      state.chipScroll = bar.scrollLeft;
+      paintChipFades(wrap, bar);
+    }, { passive: true });
+    wrap.appendChild(bar);
+    return wrap;
   }
 
   function dueGroups(items) {
@@ -1352,16 +1519,18 @@
     }
 
     els.list.replaceChildren();
+    var fragment = document.createDocumentFragment();
+    if (state.filter === "ativas") fragment.appendChild(urgencyChips());
     if (!shown.length) {
+      els.list.appendChild(fragment);
       els.list.appendChild(emptyState(
         state.query.trim() ? "Nenhuma demanda encontrada." : "Nenhuma demanda nesta lista.",
         state.query.trim() ? "Tente outro termo ou limpe a busca." : ""
       ));
+      settleChips(els.list.querySelector(".chips"));
       return;
     }
-    var fragment = document.createDocumentFragment();
     if (state.filter === "ativas") {
-      fragment.appendChild(urgencyChips());
       dueGroups(shown).forEach(function (group) {
         fragment.appendChild(el("h2", "group-label", group.title));
         group.items.forEach(function (item) { fragment.appendChild(renderCard(item)); });
@@ -1370,6 +1539,7 @@
       shown.forEach(function (item) { fragment.appendChild(renderCard(item)); });
     }
     els.list.appendChild(fragment);
+    settleChips(els.list.querySelector(".chips"));
     els.live.textContent = els.resultMeta.textContent + " " + filterLabel;
   }
 
@@ -1573,11 +1743,6 @@
       return;
     }
     var model = state.model;
-    if (model.updated) {
-      els.updated.textContent = "Atualizado em " + model.updated;
-    } else {
-      els.updated.textContent = "Data de atualização não informada na planilha";
-    }
     var saved = formatSavedAt(model.savedAt);
     if (state.offline) {
       els.banner.hidden = false;
@@ -1587,8 +1752,8 @@
     } else {
       els.banner.hidden = true;
       els.banner.textContent = "";
-      if (saved) els.updated.textContent += " · lido às " + saved.timeText;
     }
+    paintSyncLabel();
     var titles = {
       ativas: "Ativas",
       aprovar: "Aprovação",
@@ -1634,6 +1799,23 @@
     els.live.textContent = text;
   }
 
+  function openLinkedDemand(search) {
+    var params = new URLSearchParams(String(search || "").replace(/^\?/, ""));
+    var tab = params.get("tab");
+    var id = params.get("id") || "";
+    var tabs = ["ativas", "aprovar", "concluidas", "financeiro", "resumo"];
+    if (tabs.indexOf(tab) !== -1) state.filter = tab;
+    state.view = "";
+    state.detailId = "";
+    document.querySelectorAll("[data-filter]").forEach(function (button) {
+      var selected = button.getAttribute("data-filter") === state.filter;
+      button.setAttribute("aria-selected", selected ? "true" : "false");
+      button.tabIndex = selected ? 0 : -1;
+    });
+    if (id) state.detailId = id;
+    if (state.model) render();
+  }
+
   function selectFilter(filter) {
     state.filter = filter;
     state.view = "";
@@ -1648,7 +1830,10 @@
 
   function enableServiceWorker() {
     if (!("serviceWorker" in navigator)) return Promise.resolve();
-    return navigator.serviceWorker.register("sw.js").then(function () {
+    watchServiceWorker();
+    return navigator.serviceWorker.register("sw.js").then(function (registration) {
+      swRegistration = registration;
+      scheduleUpdateChecks();
       return navigator.serviceWorker.ready;
     }).then(function () {
       if (navigator.serviceWorker.controller) return undefined;
@@ -1665,12 +1850,26 @@
   }
 
   function onReturn() {
-    if (document.visibilityState && document.visibilityState !== "visible") return;
+    if (document.visibilityState && document.visibilityState !== "visible") {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+      clearInterval(updateTimer);
+      updateTimer = null;
+      return;
+    }
+    var pushBefore = state.push;
     refreshPushState().then(function () {
-      if (state.model) render();
-      else updatePushBanner();
+      updatePushBanner();
+      if (state.push !== pushBefore && state.model && state.view !== "login" && !state.detailId) {
+        var scrollY = window.scrollY;
+        rememberChipScroll();
+        render();
+        window.scrollTo(0, scrollY);
+      }
     });
     requestRefresh({ quiet: true });
+    checkForAppUpdate();
+    scheduleUpdateChecks();
   }
 
   function bindPullToRefresh() {
@@ -1752,6 +1951,18 @@
       selectFilter(buttons[next].getAttribute("data-filter"));
       buttons[next].focus();
     });
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.addEventListener("message", function (event) {
+        var data = event.data || {};
+        if (data.type !== "notification-open" || !data.url) return;
+        var url;
+        try { url = new URL(data.url, location.href); } catch (e) { return; }
+        var base = location.pathname.replace(/[^/]*$/, "");
+        if (url.origin !== location.origin || url.pathname.indexOf(base) !== 0) return;
+        history.replaceState(null, "", url.pathname + url.search + url.hash);
+        openLinkedDemand(url.search);
+      });
+    }
     document.addEventListener("visibilitychange", onReturn);
     window.addEventListener("focus", onReturn);
     window.addEventListener("pageshow", function (event) {
@@ -1794,13 +2005,12 @@
       tabs: document.querySelector(".tabbar"),
     };
     bind();
-    var initialTab = new URLSearchParams(location.search).get("tab");
-    if (["ativas", "aprovar", "concluidas", "financeiro", "resumo"].indexOf(initialTab) !== -1) state.filter = initialTab;
-    selectFilter(state.filter);
+    openLinkedDemand(location.search);
     showSkeleton();
     await enableServiceWorker();
     await refreshPushState();
     updatePushBanner();
+    setInterval(paintSyncLabel, 1000);
     await requestRefresh();
   }
 

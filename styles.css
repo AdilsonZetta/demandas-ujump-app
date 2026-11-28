@@ -20,7 +20,7 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; background: #000; color: var(--ink); }
+html, body { margin: 0; background: #000; color: var(--ink); overflow-x: clip; }
 body { min-height: 100dvh; overscroll-behavior-y: none; }
 button, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -194,27 +194,86 @@ h1 {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   padding: 16px 20px 8px;
 }
 
+.chips-wrap {
+  position: relative;
+  width: calc(100% + 40px);
+  max-width: calc(100% + 40px);
+  margin-left: -20px;
+  margin-right: -20px;
+  min-width: 0;
+}
+.chips-wrap.can-left::before,
+.chips-wrap.can-right::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 28px;
+  pointer-events: none;
+  z-index: 1;
+}
+.chips-wrap.can-left::before {
+  left: 0;
+  background: linear-gradient(90deg, #000 10%, rgba(0, 0, 0, 0));
+}
+.chips-wrap.can-right::after {
+  right: 0;
+  background: linear-gradient(270deg, #000 10%, rgba(0, 0, 0, 0));
+}
 .chips {
   display: flex;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
-  padding-bottom: 4px;
+  overflow-y: hidden;
+  padding: 2px 20px 8px;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 20px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
 }
+.chips::-webkit-scrollbar { display: none; height: 0; }
 .chip-filter {
   flex: 0 0 auto;
   height: 32px;
-  padding: 0 12px;
+  padding: 0 14px;
   border: 0;
   border-radius: 16px;
   background: var(--card);
   color: var(--secondary);
   font-size: 13px;
   font-weight: 500;
+  scroll-snap-align: start;
 }
 .chip-filter.is-on { background: #fff; color: #111; }
+.profile-sync {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.app-update {
+  position: fixed;
+  top: calc(8px + env(safe-area-inset-top));
+  left: 50%;
+  z-index: 40;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #1c1c1e;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+}
+.app-update[hidden] { display: none; }
 .back {
   justify-self: start;
   min-height: 36px;

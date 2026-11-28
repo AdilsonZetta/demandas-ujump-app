@@ -145,7 +145,7 @@ Deno.serve(async (request) => {
     const result = await deliver(data as SubRow, JSON.stringify({
       title: "Demandas",
       body: "Notificação de teste",
-      url: "/?tab=resumo",
+      url: "?tab=resumo",
       tag: "ujump-test",
     }));
     if (result === "gone") await db.from("push_subscriptions").delete().eq("endpoint", endpoint);
@@ -164,7 +164,7 @@ Deno.serve(async (request) => {
     const payload = JSON.stringify({
       title: String(body.title || "Demandas").slice(0, 80),
       body: String(body.body || "").slice(0, 180),
-      url: String(body.url || "/?tab=ativas").slice(0, 200),
+      url: String(body.url || "?tab=ativas").slice(0, 200),
       tag: String(body.tag || "ujump").slice(0, 40),
     });
     let sent = 0;
