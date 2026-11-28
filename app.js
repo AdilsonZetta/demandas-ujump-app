@@ -31,6 +31,12 @@
     view: "",
     detailId: "",
     session: null,
+    pendingLink: "",
+    people: [],
+    peopleReady: false,
+    peopleLoading: false,
+    loginName: "",
+    loginPin: "",
   };
 
   var els = {};
@@ -330,6 +336,11 @@
   }
 
   function requestRefresh(options) {
+    if (!state.session) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+      return Promise.resolve();
+    }
     schedulePoll();
     if (inflight) {
       queued = options || queued || { quiet: true };
@@ -653,8 +664,18 @@
       line.appendChild(el("b", "", "Sair"));
       line.addEventListener("click", function () {
         state.session = null;
+        state.model = null;
+        state.signature = "";
+        state.detailId = "";
+        state.query = "";
+        state.pendingLink = "";
+        state.loginPin = "";
+        state.view = "login";
         try { localStorage.removeItem("ujump-session"); } catch (e) { /* ignore */ }
-        showToast("Sessão encerrada", "ok");
+        document.documentElement.classList.add("needs-login");
+        clearTimeout(pollTimer);
+        pollTimer = null;
+        if (els.q) els.q.value = "";
         render();
       });
     } else {
@@ -1549,71 +1570,139 @@
     render();
   }
 
+  function paintPinDots() {
+    var dots = document.getElementById("pin-dots");
+    if (!dots) return;
+    var count = Math.max(4, state.loginPin.length);
+    dots.replaceChildren();
+    for (var i = 0; i < count; i++) {
+      var dot = document.createElement("i");
+      if (i < state.loginPin.length) dot.className = "on";
+      dots.appendChild(dot);
+    }
+  }
+
+  function loadPeople() {
+    if (state.peopleReady || state.peopleLoading) return;
+    state.peopleLoading = true;
+    callApproval({ action: "people", id: "people", name: "", pin: "", comment: "" }).then(function (result) {
+      state.peopleLoading = false;
+      state.peopleReady = true;
+      state.people = (result && result.ok && result.people) || [];
+      if (!state.loginName && state.people.length === 1) state.loginName = state.people[0].name;
+      if (!state.session) render();
+    });
+  }
+
   function renderLogin() {
     els.app.classList.remove("is-resumo");
+    els.app.classList.add("is-locked");
     els.searchWrap.hidden = true;
     els.progress.hidden = true;
     els.hint.hidden = true;
     els.resultMeta.hidden = true;
-    els.sub.hidden = false;
-    els.title.textContent = "Entrar";
-    els.sub.textContent = "Nome e PIN deste aparelho";
     els.list.replaceChildren();
-    var form = el("form", "login");
-    var nameLabel = el("label", "", "Nome");
-    var name = document.createElement("input");
-    name.id = "login-name";
-    name.type = "text";
-    name.autocomplete = "username";
-    name.placeholder = "Adilson";
-    nameLabel.appendChild(name);
-    var pinLabel = el("label", "", "PIN");
-    var pin = document.createElement("input");
-    pin.id = "login-pin";
-    pin.type = "password";
-    pin.inputMode = "numeric";
-    pin.autocomplete = "current-password";
-    pin.placeholder = "4 dígitos";
-    pinLabel.appendChild(pin);
-    var submit = document.createElement("button");
-    submit.type = "submit";
-    submit.className = "btn-approve";
-    submit.textContent = "Entrar";
-    var cancel = document.createElement("button");
-    cancel.type = "button";
-    cancel.className = "btn-quiet";
-    cancel.textContent = "Voltar";
-    cancel.addEventListener("click", function () {
-      state.view = "";
-      render();
+    loadPeople();
+    var gate = el("section", "gate");
+    gate.appendChild(el("h1", "", "Demandas"));
+    gate.appendChild(el("p", "sub", "Entre com o seu PIN"));
+    if (state.people && state.people.length) {
+      var names = el("div", "name-row");
+      state.people.forEach(function (person) {
+        var chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "name-chip" + (state.loginName === person.name ? " is-on" : "");
+        chip.textContent = person.name;
+        chip.addEventListener("click", function () {
+          state.loginName = person.name;
+          render();
+        });
+        names.appendChild(chip);
+      });
+      gate.appendChild(names);
+    } else {
+      var nameLabel = el("label", "gate-name", "Nome");
+      var name = document.createElement("input");
+      name.type = "text";
+      name.autocomplete = "username";
+      name.placeholder = "Seu nome";
+      name.value = state.loginName;
+      name.addEventListener("input", function () { state.loginName = name.value.trim(); });
+      nameLabel.appendChild(name);
+      gate.appendChild(nameLabel);
+      if (!state.peopleReady) gate.appendChild(el("p", "gate-wait", "Carregando nomes"));
+    }
+    var dots = el("div", "pin-dots");
+    dots.id = "pin-dots";
+    gate.appendChild(dots);
+    var pad = el("div", "pad");
+    ["1", "2", "3", "4", "5", "6", "7", "8", "9", "del", "0", "ok"].forEach(function (key) {
+      var button = document.createElement("button");
+      button.type = "button";
+      if (key === "del") {
+        button.className = "pad-ghost";
+        button.setAttribute("aria-label", "Apagar");
+        button.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-5-5 5-5z"/><path d="m11 11 4 4M15 11l-4 4"/></svg>';
+      } else if (key === "ok") {
+        button.className = "pad-ok";
+        button.setAttribute("aria-label", "Entrar");
+        button.textContent = "OK";
+      } else {
+        button.textContent = key;
+      }
+      button.addEventListener("click", function () { pressPin(key); });
+      pad.appendChild(button);
     });
-    form.appendChild(nameLabel);
-    form.appendChild(pinLabel);
-    form.appendChild(submit);
-    form.appendChild(cancel);
-    form.addEventListener("submit", function (event) {
-      event.preventDefault();
-      submitLogin(name.value.trim(), pin.value.trim());
-    });
-    els.list.appendChild(form);
-    els.list.appendChild(el("p", "push-hint", "Adilson e Fred usam o PIN da aba Usuários. O PIN antigo da planilha ainda entra até essa aba existir."));
+    gate.appendChild(pad);
+    els.list.appendChild(gate);
+    paintPinDots();
+  }
+
+  function pressPin(key) {
+    if (key === "del") state.loginPin = state.loginPin.slice(0, -1);
+    else if (key === "ok") {
+      submitLogin(state.loginName, state.loginPin);
+      return;
+    } else if (state.loginPin.length < 8) {
+      state.loginPin += key;
+    }
+    paintPinDots();
   }
 
   async function submitLogin(name, pin) {
+    if (state.loginBusy) return;
     if (!name || !pin) {
       showToast("Informe nome e PIN", "err");
       return;
     }
-    var result = await callApproval({ action: "login", id: "login", name: name, pin: pin, comment: "" });
-    if (!result || result.ok === false) {
-      showToast((result && result.error) || "Não entrou", "err");
-      return;
-    }
-    state.session = { name: result.name || name, pin: pin, role: result.role || "aprovador" };
-    try { localStorage.setItem("ujump-session", JSON.stringify(state.session)); } catch (e) { /* ignore */ }
-    state.view = "";
+    state.loginBusy = true;
+    try {
+      var result = await callApproval({ action: "login", id: "login", name: name, pin: pin, comment: "" });
+      if (!result || result.ok === false) {
+        state.loginPin = "";
+        paintPinDots();
+        showToast((result && result.error) || "Não entrou", "err");
+        return;
+      }
+      state.session = { name: result.name || name, pin: pin, role: result.role || "aprovador" };
+      try { localStorage.setItem("ujump-session", JSON.stringify(state.session)); } catch (e) { /* ignore */ }
+      state.loginPin = "";
+      state.view = "";
+      var pending = state.pendingLink || "";
+      state.pendingLink = "";
     showToast("Olá, " + state.session.name, "ok");
-    render();
+    document.documentElement.classList.remove("needs-login");
+    if (els.app) els.app.classList.remove("is-locked");
+      showSkeleton();
+      if (pending) openLinkedDemand(pending);
+      await requestRefresh();
+    } catch (error) {
+      state.loginPin = "";
+      paintPinDots();
+      showToast((error && error.message) || "Não entrou", "err");
+    } finally {
+      state.loginBusy = false;
+    }
   }
 
   function renderDetail() {
@@ -1733,8 +1822,11 @@
   }
 
   function render() {
+    var locked = !state.session;
+    if (els.app) els.app.classList.toggle("is-locked", locked);
     updatePushBanner();
-    if (state.view === "login") {
+    if (locked) {
+      state.view = "login";
       renderLogin();
       return;
     }
@@ -1800,7 +1892,15 @@
   }
 
   function openLinkedDemand(search) {
-    var params = new URLSearchParams(String(search || "").replace(/^\?/, ""));
+    var query = String(search || "");
+    if (!state.session) {
+      if (query) state.pendingLink = query;
+      state.view = "login";
+      state.detailId = "";
+      if (els && els.app) render();
+      return;
+    }
+    var params = new URLSearchParams(query.replace(/^\?/, ""));
     var tab = params.get("tab");
     var id = params.get("id") || "";
     var tabs = ["ativas", "aprovar", "concluidas", "financeiro", "resumo"];
@@ -1867,7 +1967,7 @@
         window.scrollTo(0, scrollY);
       }
     });
-    requestRefresh({ quiet: true });
+    if (state.session) requestRefresh({ quiet: true });
     checkForAppUpdate();
     scheduleUpdateChecks();
   }
@@ -2005,13 +2105,21 @@
       tabs: document.querySelector(".tabbar"),
     };
     bind();
-    openLinkedDemand(location.search);
-    showSkeleton();
+    if (state.session) {
+      openLinkedDemand(location.search);
+      showSkeleton();
+    } else {
+      state.pendingLink = location.search || "";
+      state.view = "login";
+      render();
+    }
     await enableServiceWorker();
-    await refreshPushState();
-    updatePushBanner();
+    if (state.session) {
+      await refreshPushState();
+      updatePushBanner();
+    }
     setInterval(paintSyncLabel, 1000);
-    await requestRefresh();
+    if (state.session) await requestRefresh();
   }
 
   if (document.readyState === "loading") {
