@@ -374,6 +374,7 @@ html.needs-login .ptr { display: none !important; }
   justify-content: center;
   margin-top: 28px;
 }
+.pad { touch-action: manipulation; }
 .pad button {
   width: 76px;
   height: 76px;
@@ -383,6 +384,23 @@ html.needs-login .ptr { display: none !important; }
   color: #fff;
   font-size: 30px;
   font-weight: 400;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.pad button.is-down { transform: scale(0.94); background: #3a3a3c; }
+.pad .pad-ok.is-down { background: #e8e8e8; }
+.pad.is-off { opacity: 0.4; pointer-events: none; }
+.login-status {
+  min-height: 22px;
+  margin: 10px 0 0;
+  color: var(--secondary);
+  font-size: 14px;
+  text-align: center;
+}
+.pin-dots.is-wait i.on { animation: pin-pulse 0.9s ease-in-out infinite; }
+@keyframes pin-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.28; }
 }
 .pad button:active { transform: scale(0.96); background: #2c2c2e; }
 .pad .pad-ghost { display: grid; place-items: center; background: transparent; font-size: 22px; }

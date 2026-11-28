@@ -6,6 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
+  var SHELL_VERSION = "ujump-shell-v16";
   var logic = window.UjumpLogic;
 
   var state = {
@@ -1144,15 +1145,42 @@
     if (note) note.hidden = !show;
   }
 
-  function maybeApplyUpdate() {
-    if (!state.updateReady) return;
-    if (state.savingId || isSheetOpen() || state.view === "login") {
+  function applySwUpdate(version) {
+    if (!version || version === SHELL_VERSION) return;
+    var applied = "";
+    try { applied = sessionStorage.getItem("ujump-sw-applied") || ""; } catch (e) { applied = ""; }
+    if (applied === version) return;
+    try { sessionStorage.setItem("ujump-sw-applied", version); } catch (e) { /* ignore */ }
+    state.updateReady = false;
+    if (!state.session) {
+      window.location.reload();
+      return;
+    }
+    if (state.savingId || isSheetOpen()) {
+      state.updateReady = true;
+      state.pendingSwVersion = version;
       paintUpdating(true);
       return;
     }
     paintUpdating(true);
-    state.updateReady = false;
     window.location.reload();
+  }
+
+  function maybeApplyUpdate() {
+    if (!state.updateReady || !state.pendingSwVersion) return;
+    applySwUpdate(state.pendingSwVersion);
+  }
+
+  function watchInstallingWorker(registration) {
+    if (!registration) return;
+    registration.addEventListener("updatefound", function () {
+      var worker = registration.installing;
+      if (!worker || !navigator.serviceWorker.controller) return;
+      worker.addEventListener("statechange", function () {
+        if (worker.state !== "installed") return;
+        state.swUpdatePending = true;
+      });
+    });
   }
 
   function checkForAppUpdate() {
@@ -1172,14 +1200,9 @@
 
   function watchServiceWorker() {
     if (!("serviceWorker" in navigator)) return;
-    var hadController = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.addEventListener("controllerchange", function () {
-      if (!hadController) {
-        hadController = true;
-        return;
-      }
-      state.updateReady = true;
-      maybeApplyUpdate();
+    navigator.serviceWorker.addEventListener("message", function (event) {
+      var data = event.data || {};
+      if (data.type === "sw-version") applySwUpdate(data.version);
     });
   }
 
@@ -1948,24 +1971,46 @@
   function paintPinDots() {
     var dots = document.getElementById("pin-dots");
     if (!dots) return;
-    var count = Math.max(4, state.loginPin.length);
-    dots.replaceChildren();
-    for (var i = 0; i < count; i++) {
-      var dot = document.createElement("i");
-      if (i < state.loginPin.length) dot.className = "on";
-      dots.appendChild(dot);
+    var marks = dots.querySelectorAll("i");
+    if (marks.length !== 4) {
+      dots.replaceChildren();
+      for (var i = 0; i < 4; i++) dots.appendChild(document.createElement("i"));
+      marks = dots.querySelectorAll("i");
+    }
+    for (var n = 0; n < marks.length; n++) {
+      marks[n].className = n < state.loginPin.length ? "on" : "";
     }
   }
 
+  function setLoginWaiting(on) {
+    var dots = document.getElementById("pin-dots");
+    var pad = document.querySelector(".gate .pad");
+    var status = document.getElementById("login-status");
+    if (dots) dots.classList.toggle("is-wait", on);
+    if (pad) pad.classList.toggle("is-off", on);
+    if (status) status.textContent = on ? "Entrando…" : "";
+  }
+
+  function warmLogin() {
+    if (state.loginWarmed) return;
+    state.loginWarmed = true;
+    callApproval({ action: "health", id: "health", name: "", pin: "", comment: "" }).then(function (health) {
+      state.scriptVersion = (health && health.version) || "";
+    }).catch(function () { /* o próximo PIN tenta mesmo assim */ });
+  }
+
   function shakePin(message) {
-    state.loginPin = "";
-    paintPinDots();
     var dots = document.getElementById("pin-dots");
     if (dots) {
+      dots.classList.remove("is-wait");
       dots.classList.remove("is-shake");
       void dots.offsetWidth;
       dots.classList.add("is-shake");
     }
+    setTimeout(function () {
+      state.loginPin = "";
+      paintPinDots();
+    }, 420);
     showToast(message, "err");
   }
 
@@ -1983,7 +2028,10 @@
     var dots = el("div", "pin-dots");
     dots.id = "pin-dots";
     gate.appendChild(dots);
+    gate.appendChild(el("p", "login-status", ""));
+    gate.lastChild.id = "login-status";
     var pad = el("div", "pad");
+    var startEvent = window.PointerEvent ? "pointerdown" : "touchstart";
     ["1", "2", "3", "4", "5", "6", "7", "8", "9", "del", "0", "ok"].forEach(function (key) {
       var button = document.createElement("button");
       button.type = "button";
@@ -1998,12 +2046,20 @@
       } else {
         button.textContent = key;
       }
-      button.addEventListener("click", function () { pressPin(key); });
+      button.addEventListener(startEvent, function (event) {
+        event.preventDefault();
+        button.classList.add("is-down");
+        pressPin(key);
+      });
+      button.addEventListener("pointerup", function () { button.classList.remove("is-down"); });
+      button.addEventListener("pointercancel", function () { button.classList.remove("is-down"); });
+      button.addEventListener("pointerleave", function () { button.classList.remove("is-down"); });
       pad.appendChild(button);
     });
     gate.appendChild(pad);
     els.list.appendChild(gate);
     paintPinDots();
+    warmLogin();
   }
 
   function pressPin(key) {
@@ -2022,10 +2078,11 @@
   }
 
   function loginMessage(result) {
-    var message = (result && result.error) || "PIN incorreto";
+    var message = (result && (result.error || result.message)) || "";
     if (/nome/i.test(message)) return "O script publicado ainda pede o nome. Atualize o Code.gs e publique de novo.";
-    if (result && result.code === "pin") return "PIN incorreto";
-    return message;
+    if ((result && result.code === "pin") || /pin incorreto/i.test(message)) return "PIN incorreto, digite novamente";
+    if (!message && result && result.ok === false) return "PIN incorreto, digite novamente";
+    return message || "Não entrou";
   }
 
   async function submitLogin(pin) {
@@ -2034,20 +2091,28 @@
       shakePin("Informe o PIN");
       return;
     }
+    if (state.scriptVersion && state.scriptVersion.indexOf("pin-only") === -1) {
+      shakePin("O script publicado ainda pede o nome. Atualize o Code.gs e publique de novo.");
+      return;
+    }
     state.loginBusy = true;
+    state.loginAttempt = (state.loginAttempt || 0) + 1;
+    var attempt = state.loginAttempt;
+    setLoginWaiting(true);
+    var timedOut = false;
+    var timer = setTimeout(function () {
+      if (attempt !== state.loginAttempt) return;
+      timedOut = true;
+      state.loginAttempt += 1;
+      state.loginBusy = false;
+      setLoginWaiting(false);
+      shakePin("Sem resposta, tente de novo");
+    }, 15000);
     try {
-      var version = "";
-      try {
-        var health = await callApproval({ action: "health", id: "health", name: "", pin: "", comment: "" });
-        version = (health && health.version) || "";
-      } catch (e) {
-        version = "";
-      }
-      if (version && version.indexOf("pin-only") === -1) {
-        shakePin("O script publicado ainda pede o nome. Atualize o Code.gs e publique de novo.");
-        return;
-      }
       var result = await callApproval({ action: "login", id: "login", name: "", pin: pin, comment: "" });
+      if (timedOut || attempt !== state.loginAttempt) return;
+      clearTimeout(timer);
+      setLoginWaiting(false);
       if (!result || result.ok === false) {
         shakePin(loginMessage(result));
         return;
@@ -2065,9 +2130,12 @@
       if (pending) openLinkedDemand(pending);
       await requestRefresh();
     } catch (error) {
-      shakePin((error && error.message) || "Não entrou");
+      if (timedOut || attempt !== state.loginAttempt) return;
+      clearTimeout(timer);
+      setLoginWaiting(false);
+      shakePin(loginMessage(error) || "Não entrou");
     } finally {
-      state.loginBusy = false;
+      if (!timedOut && attempt === state.loginAttempt) state.loginBusy = false;
     }
   }
 
@@ -2194,7 +2262,7 @@
     syncZeButton();
     if (locked) {
       state.view = "login";
-      renderLogin();
+      if (!document.getElementById("pin-dots")) renderLogin();
       return;
     }
     if (state.detailId) {
@@ -2302,6 +2370,7 @@
     watchServiceWorker();
     return navigator.serviceWorker.register("sw.js").then(function (registration) {
       swRegistration = registration;
+      watchInstallingWorker(registration);
       scheduleUpdateChecks();
       return navigator.serviceWorker.ready;
     }).then(function () {
