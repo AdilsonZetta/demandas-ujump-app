@@ -381,6 +381,112 @@ html.needs-login .ptr { display: none !important; }
 .pad .pad-ghost { display: grid; place-items: center; background: transparent; font-size: 22px; }
 .pad .pad-ok { background: #fff; color: #111; font-size: 16px; font-weight: 500; }
 
+.ze-button {
+  position: fixed;
+  right: max(16px, calc(50% - 198px));
+  bottom: calc(84px + env(safe-area-inset-bottom));
+  z-index: 9;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: 0;
+  border-radius: 32px;
+  background: #1c1c1e;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.ze-button[hidden] { display: none !important; }
+html.needs-login .ze-button,
+.app.is-locked .ze-button { display: none !important; }
+.ze-bob { display: grid; place-items: center; width: 100%; height: 100%; animation: ze-bob 3.2s ease-in-out infinite; }
+.ze-button svg { width: 46px; height: 46px; }
+.ze-eye { transform-box: fill-box; transform-origin: center; animation: ze-blink 5.4s infinite; }
+.ze-badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 10px 10px 10px 4px;
+  background: #fff;
+  color: #111;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+}
+.ze-badge[hidden] { display: none !important; }
+@keyframes ze-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+@keyframes ze-blink {
+  0%, 88%, 100% { transform: scaleY(1); }
+  93% { transform: scaleY(0.1); }
+}
+.ze-panel { display: flex; flex-direction: column; max-height: min(78dvh, 680px); }
+.ze-log {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 120px;
+  max-height: 42dvh;
+  margin-top: 16px;
+  overflow-y: auto;
+}
+.ze-msg {
+  max-width: 88%;
+  padding: 10px 12px;
+  border-radius: 16px;
+  font-size: 15px;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ze-msg.user { align-self: flex-end; background: #fff; color: #111; border-bottom-right-radius: 6px; }
+.ze-msg.assistant, .ze-msg.note { align-self: flex-start; background: #2c2c2e; color: #fff; border-bottom-left-radius: 6px; }
+.ze-msg.note { color: #c7c7cc; }
+.ze-tips { display: flex; flex-direction: column; gap: 6px; align-self: flex-start; max-width: 100%; }
+.ze-tips span {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: #2c2c2e;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.ze-typing { display: flex; gap: 4px; align-self: flex-start; padding: 12px; }
+.ze-typing i {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: #8e8e93;
+  animation: ze-blink 1.2s infinite;
+}
+.ze-typing i:nth-child(2) { animation-delay: 0.15s; }
+.ze-typing i:nth-child(3) { animation-delay: 0.3s; }
+.ze-form { display: flex; gap: 8px; margin-top: 12px; }
+.ze-form input {
+  flex: 1;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: #2c2c2e;
+  color: #fff;
+  font-size: 16px;
+}
+.ze-form button {
+  flex: 0 0 auto;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: #fff;
+  color: #111;
+  font-size: 15px;
+  font-weight: 500;
+}
+
 .timeline { display: flex; flex-direction: column; gap: 8px; }
 .login { display: flex; flex-direction: column; gap: 12px; }
 .login label {
