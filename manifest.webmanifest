@@ -1,7 +1,7 @@
 {
-  "name": "Demandas UJUMP",
+  "name": "Demandas",
   "short_name": "Demandas",
-  "description": "Acompanhamento das demandas de Eventos UJUMP, com prazos e próximo passo.",
+  "description": "Acompanhamento das demandas, com prazos e próximo passo.",
   "lang": "pt-BR",
   "dir": "ltr",
   "id": "/demandas-ujump-app/",

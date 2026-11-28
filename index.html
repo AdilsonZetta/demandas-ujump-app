@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#000000">
-  <meta name="description" content="Acompanhamento das demandas de Eventos UJUMP, com situação, prazo e próximo passo.">
+  <meta name="description" content="Acompanhamento das demandas, com situação, prazo e próximo passo.">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Demandas">
-  <title>Demandas UJUMP</title>
+  <title>Demandas</title>
   <script>
     if (location.pathname === "/demandas-ujump-app") {
       location.replace("/demandas-ujump-app/" + location.search + location.hash);
@@ -74,6 +74,9 @@
       <button type="button" role="tab" data-filter="concluidas" aria-selected="false" tabindex="-1" aria-label="Concluídas">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m8.5 12.2 2.5 2.5 4.7-5.2"/></svg>
       </button>
+      <button type="button" role="tab" data-filter="financeiro" aria-selected="false" tabindex="-1" aria-label="Financeiro">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.25"/><path d="M6 9.5h.01M18 14.5h.01"/></svg>
+      </button>
       <button type="button" role="tab" data-filter="resumo" aria-selected="false" tabindex="-1" aria-label="Resumo">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="3"/><path d="M5 19c1.2-3 3.4-4.5 7-4.5S17.8 16 19 19"/></svg>
       </button>
@@ -85,10 +88,16 @@
         <div class="sheet-handle" aria-hidden="true"></div>
         <h2 id="sheet-title">Decisão</h2>
         <p id="sheet-demand"></p>
-        <label>Seu nome
+        <label id="sheet-amount-wrap" hidden>Valor pago
+          <input id="sheet-amount" type="text" inputmode="numeric" autocomplete="off" placeholder="R$ 0,00">
+        </label>
+        <label id="sheet-date-wrap" hidden>Data
+          <input id="sheet-date" type="text" inputmode="numeric" autocomplete="off" placeholder="dd/mm/aaaa" maxlength="10">
+        </label>
+        <label id="sheet-name-wrap">Seu nome
           <input id="sheet-name" type="text" maxlength="80" autocomplete="name" placeholder="Opcional">
         </label>
-        <label>Comentário
+        <label id="sheet-comment-wrap"><span id="sheet-comment-label">Comentário</span>
           <textarea id="sheet-comment" maxlength="2000" placeholder="Opcional"></textarea>
         </label>
         <p id="sheet-pin-note" class="sheet-note" hidden>O PIN deste celular será usado. <button type="button" id="sheet-pin-change" class="linkish">Trocar</button></p>

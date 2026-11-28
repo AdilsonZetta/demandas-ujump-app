@@ -152,6 +152,9 @@
       requests: model.requests || [],
       requestsReady: !!model.requestsReady,
       doneLog: model.doneLog || [],
+      payments: model.payments || [],
+      paymentsReady: !!model.paymentsReady,
+      creditRate: model.creditRate != null ? model.creditRate : (model.summary && model.summary.creditRate != null ? model.summary.creditRate : null),
       updated: model.updated || (model.summary && model.summary.updated) || "",
       savedAt: model.savedAt || null,
       headerFound: model.headerFound !== false,
@@ -191,6 +194,15 @@
     return model;
   }
 
+  function withPayments(model, table) {
+    var parsed = table ? logic.parsePayments(table) : { items: [], headerFound: false, rate: null };
+    model.payments = parsed.headerFound ? parsed.items : [];
+    model.paymentsReady = parsed.headerFound;
+    if (parsed.rate != null) model.creditRate = parsed.rate;
+    else if (model.summary && model.summary.creditRate != null) model.creditRate = model.summary.creditRate;
+    return model;
+  }
+
   async function fetchModel() {
     var summaryTable = null;
     try {
@@ -215,7 +227,13 @@
     } catch (e) {
       doneTable = null;
     }
-    return withDoneLog(withRequests(buildModel(summaryTable, demandTable), requestTable), doneTable);
+    var paymentTable = null;
+    try {
+      paymentTable = await loadSheet("Pagamentos");
+    } catch (e) {
+      paymentTable = null;
+    }
+    return withPayments(withDoneLog(withRequests(buildModel(summaryTable, demandTable), requestTable), doneTable), paymentTable);
   }
 
   function canPing() {
@@ -362,7 +380,7 @@
     els.list.replaceChildren();
     var head = el("header", "profile");
     head.appendChild(el("div", "mark", "U"));
-    head.appendChild(el("p", "profile-name", "Demandas Eventos UJUMP"));
+    head.appendChild(el("p", "profile-name", "Demandas"));
     head.appendChild(el("p", "profile-sub", "Grupo Zetta"));
     var banner = el("article", "verify");
     var check = el("div", "verify-check");
@@ -393,6 +411,156 @@
     els.list.appendChild(banner);
     els.list.appendChild(rows);
     els.live.textContent = done + " de " + all + " concluídas";
+  }
+
+  function currentCreditRate() {
+    if (state.model && state.model.creditRate != null) return state.model.creditRate;
+    return logic.CREDIT_BRL;
+  }
+
+  function isApprover() {
+    return !!(state.session && state.session.name && state.session.role === "aprovador");
+  }
+
+  function renderFinanceiro() {
+    var books = logic.finance(state.model.doneLog || [], state.model.payments || [], currentCreditRate());
+    var money = logic.formatBRL;
+    els.searchWrap.hidden = true;
+    els.hint.hidden = true;
+    els.resultMeta.hidden = true;
+    els.list.replaceChildren();
+    var hero = el("article", "card");
+    var heroBody = el("div", "card-main");
+    heroBody.appendChild(el("p", "field-label", "Saldo a receber"));
+    heroBody.appendChild(el("p", "finance-total", money(books.balance)));
+    heroBody.appendChild(el("p", "meta", books.credits + (books.credits === 1 ? " crédito" : " créditos") + " × " + money(books.rate)));
+    function stat(label, value) {
+      var line = el("div", "stat-line");
+      line.appendChild(el("span", "", label));
+      line.appendChild(el("b", "", value));
+      heroBody.appendChild(line);
+    }
+    stat("Demandas realizadas", String(books.demands));
+    stat("Créditos", String(books.credits));
+    stat("Valor total", money(books.due));
+    stat("Total pago", money(books.paid));
+    stat("Saldo a receber", money(books.balance));
+    stat("Sem crédito definido", String(books.missing.length));
+    hero.appendChild(heroBody);
+    els.list.appendChild(hero);
+
+    var pay = document.createElement("button");
+    pay.type = "button";
+    pay.className = "btn-complete";
+    pay.textContent = "Registrar pagamento";
+    pay.addEventListener("click", function () { startPayment(); });
+    els.list.appendChild(pay);
+
+    if (books.missing.length) {
+      els.list.appendChild(el("h2", "group-label", "Sem crédito definido · " + books.missing.length));
+      books.missing.forEach(function (item) {
+        var card = el("article", "card");
+        var body = el("div", "card-main");
+        var top = el("div", "card-top");
+        top.appendChild(el("p", "demand-id", item.id || "—"));
+        top.appendChild(el("p", "badge", "Sem crédito definido"));
+        body.appendChild(top);
+        body.appendChild(el("h2", "title", item.title || "Sem título"));
+        if (item.date) body.appendChild(el("p", "meta", item.date));
+        card.appendChild(body);
+        els.list.appendChild(card);
+      });
+    }
+
+    els.list.appendChild(el("h2", "group-label", "Pagamentos"));
+    if (!books.payments.length) {
+      els.list.appendChild(emptyState("Nenhum pagamento registrado.", "O total pago fica em zero até o primeiro lançamento."));
+    } else {
+      books.payments.forEach(function (item) {
+        var card = el("article", "card" + (item.voided ? " pay-void" : ""));
+        var body = el("div", "card-main");
+        var top = el("div", "card-top");
+        top.appendChild(el("p", "demand-id", item.date || "Sem data"));
+        top.appendChild(el("p", "badge" + (item.voided ? "" : " badge-done"), item.voided ? "Estornado" : item.id));
+        body.appendChild(top);
+        body.appendChild(el("h2", "title", money(item.amount)));
+        var meta = [];
+        if (item.person) meta.push(item.person);
+        if (!item.voided && item.id) meta.push(item.id);
+        if (meta.length) body.appendChild(el("p", "meta", meta.join(" · ")));
+        if (item.note) body.appendChild(el("p", "detail", item.note));
+        card.appendChild(body);
+        if (!item.voided && isApprover()) {
+          var undo = document.createElement("button");
+          undo.type = "button";
+          undo.className = "btn-quiet btn-complete";
+          undo.textContent = "Estornar";
+          undo.addEventListener("click", function () { startVoid(item); });
+          card.appendChild(undo);
+        }
+        els.list.appendChild(card);
+      });
+    }
+    els.live.textContent = "Saldo " + money(books.balance) + ". " + books.missing.length + " sem crédito definido.";
+  }
+
+  function startPayment() {
+    if (!approvalsEnabled()) {
+      showToast("O Apps Script ainda não foi ligado", "err");
+      return;
+    }
+    if (!state.session || !state.session.name) {
+      state.view = "login";
+      render();
+      showToast("Entre como aprovador para registrar", "err");
+      return;
+    }
+    if (!isApprover()) {
+      showToast("Só um aprovador registra pagamentos", "err");
+      return;
+    }
+    openMoneySheet("payment").then(function (form) {
+      return saveMoney("payment", form);
+    }).catch(function () { /* cancelado */ });
+  }
+
+  function startVoid(item) {
+    if (!isApprover()) {
+      showToast("Só um aprovador estorna pagamentos", "err");
+      return;
+    }
+    openMoneySheet("void", item).then(function (form) {
+      return saveMoney("payment_void", form, item);
+    }).catch(function () { /* cancelado */ });
+  }
+
+  async function saveMoney(action, form, item) {
+    if (state.savingId) return;
+    state.savingId = item ? item.id : "payment";
+    try {
+      var result = await callApproval({
+        action: action,
+        id: item ? item.id : "payment",
+        pin: form.pin,
+        name: form.name,
+        comment: form.comment || "",
+        amount: form.amount,
+        date: form.date,
+      });
+      if (result && result.code === "pin") {
+        try { localStorage.removeItem("ujump-approval-pin"); } catch (e) { /* ignore */ }
+        showToast("PIN incorreto. Tente de novo.", "err");
+        state.savingId = "";
+        return;
+      }
+      if (!result || result.ok === false) throw new Error((result && result.error) || "Não foi possível salvar.");
+      showToast(action === "payment_void" ? (item.id + " estornado") : ("Pagamento registrado: " + logic.formatBRL(form.amount)), "ok");
+      state.savingId = "";
+      await requestRefresh({ quiet: true });
+    } catch (error) {
+      state.savingId = "";
+      showToast(error && error.message ? error.message : "Não foi possível salvar.", "err");
+    }
   }
 
   function sessionRow() {
@@ -740,6 +908,11 @@
       var commentInput = $("sheet-comment");
       var hasPin = !!storedPin();
       sheet.hidden = false;
+      $("sheet-amount-wrap").hidden = true;
+      $("sheet-date-wrap").hidden = true;
+      $("sheet-name-wrap").hidden = false;
+      $("sheet-comment-wrap").hidden = false;
+      $("sheet-comment-label").textContent = "Comentário";
       var sheetCopy = {
         approve: ["Aprovar ", "Confirmar aprovação", "btn-approve"],
         reject: ["Recusar ", "Confirmar recusa", "btn-reject"],
@@ -787,6 +960,82 @@
     });
   }
 
+  function brToday() {
+    var today = logic.saoPauloToday();
+    return String(today.getDate()).padStart(2, "0") + "/" + String(today.getMonth() + 1).padStart(2, "0") + "/" + today.getFullYear();
+  }
+
+  function openMoneySheet(kind, payment) {
+    return new Promise(function (resolve, reject) {
+      var sheet = $("sheet");
+      var form = $("sheet-form");
+      var amount = $("sheet-amount");
+      var date = $("sheet-date");
+      var comment = $("sheet-comment");
+      var pinWrap = $("sheet-pin-wrap");
+      var pinNote = $("sheet-pin-note");
+      var pinInput = $("sheet-pin");
+      var hasPin = !!storedPin();
+      var voiding = kind === "void";
+      sheet.hidden = false;
+      $("sheet-amount-wrap").hidden = voiding;
+      $("sheet-date-wrap").hidden = voiding;
+      $("sheet-name-wrap").hidden = true;
+      $("sheet-comment-wrap").hidden = voiding;
+      $("sheet-comment-label").textContent = "Observação";
+      $("sheet-title").textContent = voiding ? "Estornar pagamento" : "Registrar pagamento";
+      $("sheet-demand").textContent = voiding
+        ? payment.id + " · " + logic.formatBRL(payment.amount) + (payment.date ? " · " + payment.date : "")
+        : "Entra no total pago e avisa o time.";
+      $("sheet-ok").textContent = voiding ? "Estornar" : "Confirmar";
+      $("sheet-ok").className = voiding ? "btn-reject" : "btn-approve";
+      amount.value = "";
+      amount.dataset.cents = "";
+      date.value = brToday();
+      comment.value = "";
+      pinInput.value = "";
+      pinWrap.hidden = hasPin;
+      pinNote.hidden = !hasPin;
+      pinInput.required = !hasPin;
+      function finish(value) {
+        closeSheet();
+        form.onsubmit = null;
+        $("sheet-cancel").onclick = null;
+        $("sheet-backdrop").onclick = null;
+        $("sheet-pin-change").onclick = null;
+        if (value) resolve(value);
+        else reject(new Error("cancelado"));
+      }
+      $("sheet-pin-change").onclick = function () {
+        pinWrap.hidden = false;
+        pinNote.hidden = true;
+        pinInput.required = true;
+        pinInput.focus();
+      };
+      form.onsubmit = function (event) {
+        event.preventDefault();
+        var pin = pinInput.value.trim() || storedPin();
+        if (!pin) return;
+        var cents = Number(amount.dataset.cents || 0);
+        if (!voiding && cents <= 0) {
+          showToast("Informe o valor pago", "err");
+          return;
+        }
+        finish({
+          pin: pin,
+          name: storedName(),
+          comment: comment.value.trim(),
+          amount: cents / 100,
+          date: date.value,
+        });
+      };
+      $("sheet-cancel").onclick = function () { finish(null); };
+      $("sheet-backdrop").onclick = function () { finish(null); };
+      if (voiding) (hasPin ? $("sheet-ok") : pinInput).focus();
+      else amount.focus();
+    });
+  }
+
   function postApproval(url, payload) {
     return fetch(url, {
       method: "POST",
@@ -809,6 +1058,8 @@
       params.set("pin", payload.pin || "");
       params.set("name", payload.name || "");
       params.set("comment", payload.comment || "");
+      if (payload.amount != null) params.set("amount", String(payload.amount));
+      if (payload.date) params.set("date", payload.date);
       params.set("callback", cb);
       var script = document.createElement("script");
       var timer = setTimeout(function () {
@@ -1038,6 +1289,10 @@
     els.app.classList.toggle("is-resumo", state.filter === "resumo");
     if (state.filter === "resumo") {
       renderResumo();
+      return;
+    }
+    if (state.filter === "financeiro") {
+      renderFinanceiro();
       return;
     }
     if (state.filter === "aprovar") {
@@ -1338,12 +1593,14 @@
       ativas: "Ativas",
       aprovar: "Aprovação",
       concluidas: "Concluídas",
+      financeiro: "Financeiro",
       resumo: "Resumo",
     };
     var subs = {
       ativas: "Prazos das demandas em aberto",
       aprovar: "Pedidos que ainda precisam de uma decisão",
       concluidas: "Demandas já encerradas",
+      financeiro: "Créditos e pagamentos",
       resumo: "",
     };
     els.title.textContent = titles[state.filter] || "Ativas";
@@ -1460,6 +1717,19 @@
   function bind() {
     els.refresh.addEventListener("click", function () { requestRefresh(); });
     $("push-banner-action").addEventListener("click", function () { togglePush(); });
+    $("sheet-date").addEventListener("input", function (event) {
+      var digits = String(event.target.value || "").replace(/\D/g, "").slice(0, 8);
+      var text = digits;
+      if (digits.length > 4) text = digits.slice(0, 2) + "/" + digits.slice(2, 4) + "/" + digits.slice(4);
+      else if (digits.length > 2) text = digits.slice(0, 2) + "/" + digits.slice(2);
+      event.target.value = text;
+    });
+    $("sheet-amount").addEventListener("input", function (event) {
+      var field = event.target;
+      var digits = String(field.value || "").replace(/\D/g, "").slice(0, 11);
+      field.dataset.cents = digits;
+      field.value = digits ? logic.formatBRL(Number(digits) / 100) : "";
+    });
     els.q.addEventListener("input", function () {
       state.query = els.q.value;
       if (state.model) renderList();
@@ -1525,7 +1795,7 @@
     };
     bind();
     var initialTab = new URLSearchParams(location.search).get("tab");
-    if (["ativas", "aprovar", "concluidas", "resumo"].indexOf(initialTab) !== -1) state.filter = initialTab;
+    if (["ativas", "aprovar", "concluidas", "financeiro", "resumo"].indexOf(initialTab) !== -1) state.filter = initialTab;
     selectFilter(state.filter);
     showSkeleton();
     await enableServiceWorker();

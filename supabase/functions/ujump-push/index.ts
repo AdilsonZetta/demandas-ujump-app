@@ -1,4 +1,4 @@
-// Web Push for Demandas UJUMP. Deploy with verify_jwt disabled.
+// Web Push for Demandas. Deploy with verify_jwt disabled.
 // Secrets: VAPID_PRIVATE_KEY, VAPID_SUBJECT, PUSH_SEND_SECRET.
 // Each one is read from the function environment first. If it is not set there,
 // it is read from the private table public.push_config (key, value), which has RLS on and
@@ -143,7 +143,7 @@ Deno.serve(async (request) => {
     if (!data) return json(origin, { ok: false, error: "Este aparelho não está inscrito" }, 404);
     configureVapid();
     const result = await deliver(data as SubRow, JSON.stringify({
-      title: "Demandas UJUMP",
+      title: "Demandas",
       body: "Notificação de teste",
       url: "/?tab=resumo",
       tag: "ujump-test",
@@ -162,7 +162,7 @@ Deno.serve(async (request) => {
     if (error) return json(origin, { ok: false, error: error.message }, 500);
     configureVapid();
     const payload = JSON.stringify({
-      title: String(body.title || "Demandas UJUMP").slice(0, 80),
+      title: String(body.title || "Demandas").slice(0, 80),
       body: String(body.body || "").slice(0, 180),
       url: String(body.url || "/?tab=ativas").slice(0, 200),
       tag: String(body.tag || "ujump").slice(0, 40),

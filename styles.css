@@ -162,6 +162,8 @@ h1 {
   font-size: 16px;
   font-weight: 400;
 }
+.sheet-panel input, .sheet-panel textarea { background: var(--raised); }
+.sheet-panel input[type="date"] { color-scheme: dark; }
 .search input::placeholder, .sheet-panel input::placeholder, .sheet-panel textarea::placeholder { color: #636366; }
 .updated { margin-top: 12px; color: var(--muted); font-size: 12px; }
 
@@ -243,6 +245,26 @@ h1 {
   background: var(--card);
   font-size: 16px;
 }
+
+.finance-total {
+  margin-top: 4px;
+  font-size: 34px;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+.stat-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+}
+.stat-line + .stat-line { border-top: 1px solid var(--line); }
+.stat-line span { color: var(--secondary); font-size: 14px; }
+.stat-line b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.pay-void { opacity: 0.55; }
 
 .group-label {
   margin: 16px 4px 4px;
@@ -359,6 +381,7 @@ h1 {
   width: calc(100% - 32px);
   margin: 4px 16px 16px;
 }
+.list > .btn-complete { width: 100%; margin: 4px 0 8px; }
 
 .linkish {
   margin: 0;

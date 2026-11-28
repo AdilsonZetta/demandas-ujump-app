@@ -310,6 +310,8 @@
       }
     }
     if (!summary.updated) summary.updated = extractUpdated(flatten(matrix));
+    var rate = findCreditRate(matrix);
+    if (rate != null) summary.creditRate = rate;
     return summary;
   }
 
@@ -477,6 +479,69 @@
     });
   }
 
+  var CREDIT_BRL = 30;
+
+  function parseMoney(value) {
+    if (value == null || value === "") return null;
+    if (typeof value === "number" && isFinite(value)) return Math.round(value * 100) / 100;
+    var cleaned = String(value).trim().replace(/r\$/ig, "").replace(/\s/g, "");
+    if (!cleaned) return null;
+    if (cleaned.indexOf(",") !== -1) cleaned = cleaned.replace(/\./g, "").replace(",", ".");
+    if (!/^-?\d+(\.\d+)?$/.test(cleaned)) return null;
+    var number = Number(cleaned);
+    if (!isFinite(number)) return null;
+    return Math.round(number * 100) / 100;
+  }
+
+  function formatBRL(value) {
+    var cents = Math.round(Number(value) * 100);
+    var negative = cents < 0;
+    cents = Math.abs(cents);
+    var whole = String(Math.floor(cents / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    var frac = String(cents % 100).padStart(2, "0");
+    return (negative ? "-" : "") + "R$ " + whole + "," + frac;
+  }
+
+  function parseCredits(value) {
+    var raw = String(value || "").trim();
+    if (!raw) return null;
+    var label = fold(raw);
+    if (label === "-" || label === "—" || label === "a confirmar" || label.indexOf("sem credito") !== -1) return null;
+    return parseMoney(raw);
+  }
+
+  function isCreditRateLabel(label) {
+    return label.indexOf("valor por credito") !== -1 || label.indexOf("valor do credito") !== -1 || label.indexOf("valor unitario") !== -1;
+  }
+
+  function findCreditRate(matrix) {
+    if (!matrix) return null;
+    for (var r = 0; r < matrix.length; r++) {
+      var row = matrix[r];
+      for (var c = 0; c < row.length; c++) {
+        if (!isCreditRateLabel(fold(row[c]))) continue;
+        for (var i = c + 1; i < row.length; i++) {
+          if (!String(row[i] || "").trim()) continue;
+          var parsed = parseMoney(row[i]);
+          if (parsed != null && parsed >= 0) return parsed;
+          break;
+        }
+      }
+    }
+    return null;
+  }
+
+  function creditColumn(headers, idCol) {
+    // Realizadas is ID, Atualização, Explicação, Nível, Créditos (column F when ID is B).
+    // gviz drops the header text of a numeric column, so the nearby label can be blank
+    // while a repeated "Créditos estimados" further right stays as text.
+    var end = Math.min(headers.length - 1, idCol + 6);
+    for (var i = idCol; i <= end; i++) {
+      if (fold(headers[i]).indexOf("credito") !== -1) return i;
+    }
+    return idCol + 4;
+  }
+
   function parseRealizadas(table) {
     var matrix = tableMatrix(table || { cols: [], rows: [] });
     var headerIndex = -1;
@@ -488,8 +553,10 @@
       }
     }
     if (headerIndex < 0) return { items: [], headerFound: false };
-    var idCol = columnIndex(matrix[headerIndex], function (label) { return label === "id"; }, { allowLong: true });
+    var headers = matrix[headerIndex];
+    var idCol = columnIndex(headers, function (label) { return label === "id"; }, { allowLong: true });
     if (idCol < 0) return { items: [], headerFound: false };
+    var pointsCol = creditColumn(headers, idCol);
     var items = [];
     for (var r = headerIndex + 1; r < matrix.length; r++) {
       var row = matrix[r];
@@ -500,13 +567,101 @@
         title: String(row[idCol + 1] || "").trim(),
         detail: String(row[idCol + 2] || "").trim(),
         level: String(row[idCol + 3] || "").trim(),
+        credits: parseCredits(row[pointsCol]),
         system: String(row[idCol + 5] || "").trim(),
         date: String(row[idCol + 6] || "").trim(),
         status: String(row[idCol + 7] || "").trim(),
         note: String(row[idCol + 8] || "").trim(),
       });
     }
-    return { items: items, headerFound: true };
+    return { items: items, headerFound: true, creditColumn: pointsCol };
+  }
+
+  function paymentSeq(id) {
+    var match = /^PG-(\d+)$/i.exec(String(id || "").trim());
+    return match ? Number(match[1]) : 0;
+  }
+
+  function comparePayments(a, b) {
+    var left = parseBRDate(a.date);
+    var right = parseBRDate(b.date);
+    var ta = left ? left.getTime() : 0;
+    var tb = right ? right.getTime() : 0;
+    if (ta !== tb) return tb - ta;
+    return paymentSeq(b.id) - paymentSeq(a.id);
+  }
+
+  function parsePayments(table) {
+    var matrix = tableMatrix(table || { cols: [], rows: [] });
+    var rate = findCreditRate(matrix);
+    var headerIndex = -1;
+    for (var i = 0; i < matrix.length; i++) {
+      var labels = matrix[i].map(fold);
+      var hasId = labels.indexOf("id") !== -1;
+      var hasValor = labels.some(function (label) { return label === "valor"; });
+      var hasPerson = labels.some(function (label) { return label.indexOf("lancado") !== -1; });
+      if (hasId && hasValor && hasPerson) {
+        headerIndex = i;
+        break;
+      }
+    }
+    if (headerIndex < 0) return { items: [], headerFound: false, rate: rate };
+    var headers = matrix[headerIndex];
+    var idCol = columnIndex(headers, function (label) { return label === "id"; }, { allowLong: true });
+    var dateCol = columnIndex(headers, function (label) { return label === "data" || label.indexOf("data") === 0; });
+    var amountCol = columnIndex(headers, function (label) { return label === "valor"; });
+    var personCol = columnIndex(headers, function (label) { return label.indexOf("lancado") !== -1; });
+    var noteCol = columnIndex(headers, function (label) { return label.indexOf("observ") !== -1; });
+    var statusCol = columnIndex(headers, function (label) { return label === "status" || label.indexOf("status") === 0; });
+    var items = [];
+    for (var r = headerIndex + 1; r < matrix.length; r++) {
+      var row = matrix[r];
+      var pick = function (index) { return index >= 0 ? String(row[index] || "").trim() : ""; };
+      var id = pick(idCol);
+      if (!id || fold(id) === "id") continue;
+      if (!/^PG-\d+$/i.test(id)) continue;
+      var status = pick(statusCol);
+      var voided = fold(status).indexOf("estorn") !== -1 || fold(status).indexOf("cancel") !== -1;
+      items.push({
+        id: id,
+        date: pick(dateCol),
+        amount: parseMoney(pick(amountCol)) || 0,
+        person: pick(personCol),
+        note: pick(noteCol),
+        status: voided ? "Estornado" : (status || "Ativo"),
+        voided: voided,
+      });
+    }
+    items.sort(comparePayments);
+    return { items: items, headerFound: true, rate: rate };
+  }
+
+  function finance(items, payments, rate) {
+    var list = items || [];
+    var credits = 0;
+    var missing = [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].credits == null) missing.push(list[i]);
+      else credits += Number(list[i].credits) || 0;
+    }
+    var unit = rate == null || !isFinite(Number(rate)) ? CREDIT_BRL : Number(rate);
+    var dueCents = Math.round(credits * unit * 100);
+    var paidCents = 0;
+    var rows = (payments || []).slice().sort(comparePayments);
+    for (var p = 0; p < rows.length; p++) {
+      if (rows[p].voided) continue;
+      paidCents += Math.round((Number(rows[p].amount) || 0) * 100);
+    }
+    return {
+      demands: list.length,
+      credits: Math.round(credits * 100) / 100,
+      missing: missing,
+      rate: unit,
+      due: dueCents / 100,
+      paid: paidCents / 100,
+      balance: (dueCents - paidCents) / 100,
+      payments: rows,
+    };
   }
 
   return {
@@ -516,6 +671,11 @@
     parseSummary: parseSummary,
     parseRequests: parseRequests,
     parseRealizadas: parseRealizadas,
+    parsePayments: parsePayments,
+    parseMoney: parseMoney,
+    formatBRL: formatBRL,
+    finance: finance,
+    CREDIT_BRL: CREDIT_BRL,
     classifyDue: classifyDue,
     dueForItem: dueForItem,
     isClosed: isClosed,
