@@ -456,6 +456,17 @@
     return { key: String(config.vapidPublicKey || ""), url: String(config.pushApiUrl || "").trim() };
   }
 
+  function savedPushEndpoint() {
+    try { return localStorage.getItem("ujump-push-saved") || ""; } catch (e) { return ""; }
+  }
+
+  function rememberPushEndpoint(endpoint) {
+    try {
+      if (endpoint) localStorage.setItem("ujump-push-saved", endpoint);
+      else localStorage.removeItem("ujump-push-saved");
+    } catch (e) { /* segue sem gravar */ }
+  }
+
   function iosNeedsInstall() {
     var ua = navigator.userAgent || "";
     var ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -492,12 +503,43 @@
     if (iosNeedsInstall()) state.pushHint = "No iPhone, instale o app na Tela de Início antes de ativar";
     if (Notification.permission === "denied") {
       state.push = "denied";
+      state.pushEndpoint = "";
+      return;
+    }
+    if (Notification.permission !== "granted") {
+      state.push = "off";
+      state.pushEndpoint = "";
       return;
     }
     var registration = await navigator.serviceWorker.ready;
     var subscription = await registration.pushManager.getSubscription();
-    state.push = subscription ? "on" : "off";
-    state.pushEndpoint = subscription ? subscription.endpoint : "";
+    if (!subscription) {
+      state.push = "off";
+      state.pushEndpoint = "";
+      rememberPushEndpoint("");
+      return;
+    }
+    state.pushEndpoint = subscription.endpoint;
+    if (savedPushEndpoint() === subscription.endpoint) {
+      state.push = "on";
+      return;
+    }
+    var config = pushConfig();
+    if (!config.url) {
+      state.push = "off";
+      return;
+    }
+    var result = await postPush({
+      action: "subscribe",
+      subscription: subscription.toJSON(),
+      person: storedName(),
+    });
+    if (result && result.ok !== false) {
+      rememberPushEndpoint(subscription.endpoint);
+      state.push = "on";
+      return;
+    }
+    state.push = "off";
   }
 
   async function togglePush() {
@@ -516,6 +558,7 @@
         }
         state.push = "off";
         state.pushEndpoint = "";
+        rememberPushEndpoint("");
         showToast("Notificações desativadas", "ok");
         render();
         return;
@@ -533,6 +576,7 @@
       });
       var result = await postPush({ action: "subscribe", subscription: subscription.toJSON(), person: storedName() });
       if (!result || result.ok === false) throw new Error((result && result.error) || "Não inscreveu este aparelho");
+      rememberPushEndpoint(subscription.endpoint);
       state.push = "on";
       state.pushEndpoint = subscription.endpoint;
       showToast("Notificações ativadas", "ok");
@@ -1234,7 +1278,37 @@
     return events;
   }
 
+  function updatePushBanner() {
+    var banner = $("push-banner");
+    var text = $("push-banner-text");
+    var action = $("push-banner-action");
+    if (!banner || !text || !action) return;
+    if (state.push === "on") {
+      banner.hidden = true;
+      return;
+    }
+    banner.hidden = false;
+    if (state.push === "unsupported" && iosNeedsInstall()) {
+      text.textContent = "Instale o app na tela inicial para receber notificações";
+      action.hidden = true;
+      return;
+    }
+    if (state.push === "unsupported") {
+      text.textContent = "Este navegador não recebe notificações";
+      action.hidden = true;
+      return;
+    }
+    if (state.push === "denied") {
+      text.textContent = "Notificações bloqueadas. Nas configurações do navegador para este site, permita notificações de novo";
+      action.hidden = true;
+      return;
+    }
+    text.textContent = "Ative as notificações para saber de novas demandas e conclusões";
+    action.hidden = false;
+  }
+
   function render() {
+    updatePushBanner();
     if (state.view === "login") {
       renderLogin();
       return;
@@ -1335,6 +1409,10 @@
 
   function onReturn() {
     if (document.visibilityState && document.visibilityState !== "visible") return;
+    refreshPushState().then(function () {
+      if (state.model) render();
+      else updatePushBanner();
+    });
     requestRefresh({ quiet: true });
   }
 
@@ -1381,6 +1459,7 @@
 
   function bind() {
     els.refresh.addEventListener("click", function () { requestRefresh(); });
+    $("push-banner-action").addEventListener("click", function () { togglePush(); });
     els.q.addEventListener("input", function () {
       state.query = els.q.value;
       if (state.model) renderList();
@@ -1451,6 +1530,7 @@
     showSkeleton();
     await enableServiceWorker();
     await refreshPushState();
+    updatePushBanner();
     await requestRefresh();
   }
 
