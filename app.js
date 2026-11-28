@@ -17,6 +17,9 @@
     savingId: "",
     notice: "",
     noticeTone: "",
+    push: "off",
+    pushHint: "",
+    pushEndpoint: "",
   };
 
   var els = {};
@@ -366,10 +369,142 @@
     row('<rect x="4" y="6" width="16" height="12" rx="2"/>', "Franquia", summary.franchise);
     row('<path d="M4 7h16M4 12h16M4 17h10"/>', "Consolidadas", summary.changes);
     row('<path d="M12 8v8M8 12h8"/>', "Correções", summary.fixes);
+    rows.appendChild(notificationRow());
     els.list.appendChild(head);
     els.list.appendChild(banner);
     els.list.appendChild(rows);
     els.live.textContent = done + " de " + all + " concluídas";
+  }
+
+  function notificationLabel() {
+    if (state.push === "on") return "Ativadas";
+    if (state.push === "denied") return "Bloqueadas";
+    if (state.push === "unsupported") return "Não suportado";
+    return "Desativadas";
+  }
+
+  function notificationRow() {
+    var wrap = el("div", "push-block");
+    var line = document.createElement("button");
+    line.type = "button";
+    line.className = "row row-button";
+    line.appendChild(iconRow('<path d="M6 16V10a6 6 0 1 1 12 0v6l1.5 2h-15Z"/><path d="M10 19a2 2 0 0 0 4 0"/>'));
+    line.appendChild(el("span", "", "Notificações"));
+    line.appendChild(el("b", "", notificationLabel()));
+    line.addEventListener("click", function () { togglePush(); });
+    wrap.appendChild(line);
+    if (state.pushHint) wrap.appendChild(el("p", "push-hint", state.pushHint));
+    if (state.push === "on") {
+      var test = document.createElement("button");
+      test.type = "button";
+      test.className = "row row-button";
+      test.appendChild(iconRow('<path d="M5 12h14M13 6l6 6-6 6"/>'));
+      test.appendChild(el("span", "", "Enviar notificação de teste"));
+      test.addEventListener("click", function () { sendTestPush(); });
+      wrap.appendChild(test);
+    }
+    if (!pushConfig().url) wrap.appendChild(el("p", "push-hint", "O envio ainda não foi ligado"));
+    return wrap;
+  }
+
+  function pushConfig() {
+    var config = window.UJUMP_CONFIG || {};
+    return { key: String(config.vapidPublicKey || ""), url: String(config.pushApiUrl || "").trim() };
+  }
+
+  function iosNeedsInstall() {
+    var ua = navigator.userAgent || "";
+    var ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    var standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone;
+    return ios && !standalone;
+  }
+
+  function urlBase64ToUint8Array(value) {
+    var padding = "=".repeat((4 - (value.length % 4)) % 4);
+    var base64 = (value + padding).replace(/-/g, "+").replace(/_/g, "/");
+    var raw = atob(base64);
+    var out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  function postPush(body) {
+    return fetch(pushConfig().url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(function (response) { return response.json(); }).catch(function () {
+      return { ok: false, error: "Sem conexão com o serviço de aviso" };
+    });
+  }
+
+  async function refreshPushState() {
+    state.pushHint = "";
+    if (!("Notification" in window) || !("PushManager" in window) || !("serviceWorker" in navigator)) {
+      state.push = "unsupported";
+      if (iosNeedsInstall()) state.pushHint = "No iPhone, instale o app na Tela de Início para ativar notificações";
+      return;
+    }
+    if (iosNeedsInstall()) state.pushHint = "No iPhone, instale o app na Tela de Início antes de ativar";
+    if (Notification.permission === "denied") {
+      state.push = "denied";
+      return;
+    }
+    var registration = await navigator.serviceWorker.ready;
+    var subscription = await registration.pushManager.getSubscription();
+    state.push = subscription ? "on" : "off";
+    state.pushEndpoint = subscription ? subscription.endpoint : "";
+  }
+
+  async function togglePush() {
+    var config = pushConfig();
+    if (state.push === "unsupported") return;
+    if (!config.url || !config.key) {
+      showToast("O endereço de notificações ainda não foi configurado", "err");
+      return;
+    }
+    try {
+      if (state.push === "on") {
+        var current = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+        if (current) {
+          await postPush({ action: "unsubscribe", endpoint: current.endpoint });
+          await current.unsubscribe();
+        }
+        state.push = "off";
+        state.pushEndpoint = "";
+        showToast("Notificações desativadas", "ok");
+        render();
+        return;
+      }
+      var permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        state.push = "denied";
+        render();
+        return;
+      }
+      var registration = await navigator.serviceWorker.ready;
+      var subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(config.key),
+      });
+      var result = await postPush({ action: "subscribe", subscription: subscription.toJSON(), person: storedName() });
+      if (!result || result.ok === false) throw new Error((result && result.error) || "Não inscreveu este aparelho");
+      state.push = "on";
+      state.pushEndpoint = subscription.endpoint;
+      showToast("Notificações ativadas", "ok");
+    } catch (error) {
+      showToast(error && error.message ? error.message : "Não foi possível ativar", "err");
+    }
+    render();
+  }
+
+  async function sendTestPush() {
+    if (!state.pushEndpoint) {
+      showToast("Ative as notificações neste aparelho", "err");
+      return;
+    }
+    var result = await postPush({ action: "test", endpoint: state.pushEndpoint });
+    showToast(result && result.ok ? "Teste enviado" : ((result && result.error) || "Não enviou o teste"), result && result.ok ? "ok" : "err");
   }
 
   function renderDue(due, closed) {
@@ -1064,9 +1199,12 @@
       tabs: document.querySelector(".tabbar"),
     };
     bind();
-    selectFilter("ativas");
+    var initialTab = new URLSearchParams(location.search).get("tab");
+    if (["ativas", "aprovar", "concluidas", "resumo"].indexOf(initialTab) !== -1) state.filter = initialTab;
+    selectFilter(state.filter);
     showSkeleton();
     await enableServiceWorker();
+    await refreshPushState();
     await requestRefresh();
   }
 

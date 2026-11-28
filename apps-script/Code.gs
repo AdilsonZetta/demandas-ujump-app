@@ -11,6 +11,7 @@ var STATUS_APPROVED = "Aprovada";
 var STATUS_REJECTED = "Recusada";
 var STATUS_DONE = "Concluído";
 var ACTIONS = ["health", "approve", "reject", "complete"];
+var SCRIPT_VERSION = "2026-11-28-push";
 var REQUEST_HEADERS = [
   "ID",
   "Data do pedido",
@@ -75,7 +76,7 @@ function handle_(data, callback) {
   var action = String((data && data.action) || "health");
   try {
     if (action === "health") {
-      return respond_({ ok: true, ready: pinConfigured_(), actions: ACTIONS }, callback);
+      return respond_({ ok: true, ready: pinConfigured_(), actions: ACTIONS, version: SCRIPT_VERSION }, callback);
     }
     if (ACTIONS.indexOf(action) === -1) {
       return respond_({ ok: false, error: "Ação desconhecida.", actions: ACTIONS }, callback);
@@ -127,6 +128,7 @@ function approve_(data) {
       sheet.getRange(found.row, map.note).setValue(previous ? previous + "\n" + comment : comment);
     }
     if (map.created) sheet.getRange(found.row, map.created).setValue(itemId);
+    notify_("Pedido aprovado", found.id + " virou " + itemId, "/?tab=ativas&id=" + encodeURIComponent(itemId));
     return { ok: true, id: found.id, status: STATUS_APPROVED, itemId: itemId };
   });
 }
@@ -152,6 +154,7 @@ function reject_(data) {
       var previous = String(sheet.getRange(found.row, map.note).getDisplayValue() || "").trim();
       sheet.getRange(found.row, map.note).setValue(previous ? previous + "\n" + comment : comment);
     }
+    notify_("Pedido recusado", found.id + (name ? " · " + name : ""), "/?tab=aprovar");
     return { ok: true, id: found.id, status: STATUS_REJECTED };
   });
 }
@@ -176,6 +179,9 @@ function complete_(data) {
       name: name,
       comment: comment,
     });
+    if (!alreadyDone) {
+      notify_("Demanda concluída", found.id + " · " + (found.title || ""), "/?tab=concluidas&id=" + encodeURIComponent(found.id));
+    }
     return {
       ok: true,
       id: found.id,
@@ -535,6 +541,127 @@ function withLock_(fn) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function notify_(title, body, url) {
+  var props = PropertiesService.getScriptProperties();
+  var api = props.getProperty("PUSH_API_URL");
+  var secret = props.getProperty("PUSH_SEND_SECRET");
+  if (!api || !secret) return;
+  try {
+    UrlFetchApp.fetch(api, {
+      method: "post",
+      contentType: "application/json",
+      headers: { "x-push-secret": secret },
+      payload: JSON.stringify({
+        action: "send",
+        title: title,
+        body: body,
+        url: url || "/?tab=ativas",
+        tag: "ujump",
+      }),
+      muteHttpExceptions: true,
+    });
+  } catch (err) {
+    // Aviso é extra. A gravação da planilha não depende dele.
+  }
+}
+
+function verificarNovidades() {
+  withLock_(function () {
+    notifyNewRequests_();
+    notifyDailyDeadlines_();
+  });
+}
+
+function instalarGatilhos() {
+  ScriptApp.getProjectTriggers().forEach(function (trigger) {
+    if (trigger.getHandlerFunction() === "verificarNovidades") ScriptApp.deleteTrigger(trigger);
+  });
+  ScriptApp.newTrigger("verificarNovidades").timeBased().everyMinutes(10).create();
+}
+
+function notifyNewRequests_() {
+  var sheet = SpreadsheetApp.getActive().getSheetByName(REQUEST_SHEET);
+  if (!sheet) return;
+  var map;
+  try { map = requestMap_(sheet); } catch (err) { return; }
+  var last = sheet.getLastRow();
+  if (last < 2) return;
+  var values = sheet.getRange(2, 1, last - 1, Math.max(sheet.getLastColumn(), map.status)).getDisplayValues();
+  var props = PropertiesService.getScriptProperties();
+  var known = [];
+  try { known = JSON.parse(props.getProperty("NOTIFIED_REQUEST_IDS") || "[]"); } catch (err) { known = []; }
+  var seen = {};
+  known.forEach(function (id) { seen[String(id)] = true; });
+  var fresh = [];
+  for (var i = 0; i < values.length; i++) {
+    var id = String(values[i][map.id - 1] || "").trim();
+    var status = fold_(values[i][map.status - 1] || "");
+    if (!id || seen[id]) continue;
+    if (status.indexOf("aguard") === -1 && status !== "") continue;
+    if (status.indexOf("aprov") !== -1 || status.indexOf("recus") !== -1) continue;
+    var title = map.title ? String(values[i][map.title - 1] || "").trim() : id;
+    fresh.push(id);
+    notify_("Nova demanda para aprovar", id + " · " + title, "/?tab=aprovar");
+  }
+  if (!fresh.length) return;
+  var next = known.concat(fresh).slice(-200);
+  props.setProperty("NOTIFIED_REQUEST_IDS", JSON.stringify(next));
+}
+
+function notifyDailyDeadlines_() {
+  var zone = "America/Sao_Paulo";
+  var stamp = Utilities.formatDate(new Date(), zone, "yyyy-MM-dd HH").split(" ");
+  var day = stamp[0];
+  var hour = Number(stamp[1]);
+  if (hour < 8) return;
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty("LAST_DAILY_NOTICE") === day) return;
+  var sheet = SpreadsheetApp.getActive().getSheetByName(TRACKING_SHEET);
+  if (!sheet) return;
+  var counts = deadlineCounts_(sheet);
+  props.setProperty("LAST_DAILY_NOTICE", day);
+  if (!counts.overdue && !counts.tomorrow) return;
+  var parts = [];
+  if (counts.overdue) parts.push(counts.overdue + (counts.overdue === 1 ? " atrasada" : " atrasadas"));
+  if (counts.tomorrow) parts.push(counts.tomorrow + (counts.tomorrow === 1 ? " vence amanhã" : " vencem amanhã"));
+  notify_("Prazos de hoje", parts.join(" · "), "/?tab=ativas");
+}
+
+function deadlineCounts_(sheet) {
+  var headerRow = findTrackingHeaderRow_(sheet);
+  var width = Math.max(sheet.getLastColumn(), 7);
+  var headers = sheet.getRange(headerRow, 1, 1, width).getDisplayValues()[0];
+  var demandaCol = columnBy_(headers, function (label) { return label === "demanda" || endsWith_(label, " demanda"); });
+  var idCol = findIdColumn_(headers, demandaCol || 2);
+  var statusCol = columnBy_(headers, function (label) { return label.indexOf("situacao") !== -1; });
+  var dueCol = columnBy_(headers, function (label) { return label.indexOf("conclus") !== -1; });
+  var last = Math.max(sheet.getLastRow(), headerRow);
+  var values = sheet.getRange(headerRow + 1, 1, Math.max(last - headerRow, 1), width).getDisplayValues();
+  var today = today_();
+  var tomorrow = new Date(today.getTime());
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  var overdue = 0;
+  var dueTomorrow = 0;
+  for (var i = 0; i < values.length; i++) {
+    if (!String(values[i][idCol - 1] || "").trim()) continue;
+    var status = statusCol ? fold_(values[i][statusCol - 1] || "") : "";
+    if (status.indexOf("conclu") !== -1) continue;
+    var date = parseSheetDate_(dueCol ? values[i][dueCol - 1] : "");
+    if (!date) continue;
+    if (date.getTime() < today.getTime()) overdue += 1;
+    else if (date.getTime() === tomorrow.getTime()) dueTomorrow += 1;
+  }
+  return { overdue: overdue, tomorrow: dueTomorrow };
+}
+
+function parseSheetDate_(value) {
+  var match = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(String(value || "").trim());
+  if (!match) return null;
+  var year = Number(match[3]);
+  if (year < 100) year += 2000;
+  return new Date(year, Number(match[2]) - 1, Number(match[1]));
 }
 
 function pinConfigured_() {
