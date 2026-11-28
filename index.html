@@ -19,6 +19,15 @@
   <link rel="icon" href="icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
+  <script>
+    try {
+      if (!JSON.parse(localStorage.getItem("ujump-session") || "null")) {
+        document.documentElement.classList.add("needs-login");
+      }
+    } catch (e) {
+      document.documentElement.classList.add("needs-login");
+    }
+  </script>
 </head>
 <body>
   <div class="app">

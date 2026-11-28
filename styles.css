@@ -284,6 +284,103 @@ h1 {
   color: var(--secondary);
   font-size: 15px;
 }
+html.needs-login .topbar,
+html.needs-login .subbar,
+html.needs-login .push-banner,
+html.needs-login .tabbar,
+html.needs-login .banner,
+html.needs-login .hint,
+html.needs-login .result-meta,
+html.needs-login .ptr { display: none !important; }
+.app.is-locked .topbar,
+.app.is-locked .subbar,
+.app.is-locked .push-banner,
+.app.is-locked .tabbar,
+.app.is-locked .banner,
+.app.is-locked .hint,
+.app.is-locked .result-meta,
+.app.is-locked .ptr { display: none !important; }
+.app.is-locked { padding-bottom: 0; }
+.app.is-locked .list { min-height: 100dvh; padding: 0; }
+
+.gate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100dvh;
+  padding: calc(64px + env(safe-area-inset-top)) 24px calc(28px + env(safe-area-inset-bottom));
+}
+.gate h1 {
+  font-size: 40px;
+  font-weight: 500;
+  letter-spacing: -0.045em;
+  line-height: 1;
+}
+.gate .sub { margin-top: 8px; color: var(--muted); font-size: 15px; }
+.gate-wait { margin-top: 18px; color: var(--muted); font-size: 13px; }
+.name-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 320px; margin-top: 28px; }
+.name-chip {
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 18px;
+  background: #1c1c1e;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 500;
+}
+.name-chip.is-on { background: #fff; color: #111; }
+.gate-name {
+  width: min(280px, 100%);
+  margin-top: 28px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: left;
+}
+.gate-name input {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 8px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 14px;
+  background: #1c1c1e;
+  color: #fff;
+  font-size: 16px;
+}
+.pin-dots { display: flex; gap: 16px; justify-content: center; min-height: 14px; margin: 36px 0 8px; }
+.pin-dots i {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid #fff;
+  border-radius: 6px;
+}
+.pin-dots i.on { background: #fff; }
+.pad {
+  display: grid;
+  grid-template-columns: repeat(3, 76px);
+  gap: 18px 22px;
+  justify-content: center;
+  margin-top: 28px;
+}
+.pad button {
+  width: 76px;
+  height: 76px;
+  border: 0;
+  border-radius: 38px;
+  background: #1c1c1e;
+  color: #fff;
+  font-size: 30px;
+  font-weight: 400;
+}
+.pad button:active { transform: scale(0.96); background: #2c2c2e; }
+.pad .pad-ghost { display: grid; place-items: center; background: transparent; font-size: 22px; }
+.pad .pad-ok { background: #fff; color: #111; font-size: 16px; font-weight: 500; }
+
 .timeline { display: flex; flex-direction: column; gap: 8px; }
 .login { display: flex; flex-direction: column; gap: 12px; }
 .login label {
