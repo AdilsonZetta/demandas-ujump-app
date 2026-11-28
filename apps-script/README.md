@@ -10,6 +10,12 @@ O `health` continua devolvendo `ok` e `ready`, e também lista `actions`: `healt
 
 Para publicar esta versão sem trocar o URL: **Implantar → Gerenciar implantações → Editar (lápis) → Versão: Nova versão → Implantar**.
 
+## Usuários
+
+Rode `setupUsuarios` uma vez. Ela cria a aba **Usuários** com as colunas Nome, PIN, Papel e Ativo, e gera um PIN de 4 dígitos para Adilson e Fred se a aba ainda estiver vazia. Os PINs aparecem na planilha e no registro da execução. Não ficam no repositório.
+
+Enquanto a aba não existir, o PIN antigo `APPROVAL_PIN` continua valendo. Com a aba, cada ação usa o nome e o PIN da pessoa. Aprovador pode aprovar, recusar e concluir. Executor só conclui. Leitura não grava. O nome validado é o que entra em **Aprovado por** e nas observações.
+
 ## 1. Colar o código
 
 1. Abra a planilha.

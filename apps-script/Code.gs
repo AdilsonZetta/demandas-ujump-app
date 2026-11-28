@@ -10,8 +10,9 @@ var STATUS_PENDING = "Aguardando aprovação";
 var STATUS_APPROVED = "Aprovada";
 var STATUS_REJECTED = "Recusada";
 var STATUS_DONE = "Concluído";
-var ACTIONS = ["health", "approve", "reject", "complete"];
-var SCRIPT_VERSION = "2026-11-28-push";
+var ACTIONS = ["health", "people", "login", "approve", "reject", "complete"];
+var SCRIPT_VERSION = "2026-11-28-login";
+var USERS_SHEET = "Usuários";
 var REQUEST_HEADERS = [
   "ID",
   "Data do pedido",
@@ -78,10 +79,19 @@ function handle_(data, callback) {
     if (action === "health") {
       return respond_({ ok: true, ready: pinConfigured_(), actions: ACTIONS, version: SCRIPT_VERSION }, callback);
     }
+    if (action === "people") {
+      return respond_({ ok: true, people: listPeople_() }, callback);
+    }
     if (ACTIONS.indexOf(action) === -1) {
       return respond_({ ok: false, error: "Ação desconhecida.", actions: ACTIONS }, callback);
     }
-    assertPin_(data.pin);
+    if (action === "login") {
+      var signed = actor_(data, ["aprovador", "executor", "leitura"]);
+      return respond_({ ok: true, name: signed.name, role: signed.role }, callback);
+    }
+    var roles = action === "complete" ? ["aprovador", "executor"] : ["aprovador"];
+    var user = actor_(data, roles);
+    data.name = user.name;
     var result = action === "approve" ? approve_(data) : action === "reject" ? reject_(data) : complete_(data);
     return respond_(result, callback);
   } catch (err) {
@@ -662,6 +672,94 @@ function parseSheetDate_(value) {
   var year = Number(match[3]);
   if (year < 100) year += 2000;
   return new Date(year, Number(match[2]) - 1, Number(match[1]));
+}
+
+function setupUsuarios() {
+  var ss = SpreadsheetApp.getActive();
+  var sheet = ss.getSheetByName(USERS_SHEET);
+  if (!sheet) sheet = ss.insertSheet(USERS_SHEET);
+  var headers = sheet.getLastRow() ? sheet.getRange(1, 1, 1, 4).getDisplayValues()[0] : ["", "", "", ""];
+  if (fold_(headers[0]) !== "nome") {
+    sheet.getRange(1, 1, 1, 4).setValues([["Nome", "PIN", "Papel", "Ativo"]]);
+  }
+  sheet.getRange(1, 1, 1, 4).setBackground("#000000").setFontColor("#ffffff").setFontWeight("bold");
+  sheet.setFrozenRows(1);
+  var rule = SpreadsheetApp.newDataValidation().requireValueInList(["aprovador", "executor", "leitura"], true).setAllowInvalid(false).build();
+  sheet.getRange(2, 3, Math.max(sheet.getMaxRows() - 1, 1), 1).setDataValidation(rule);
+  sheet.setColumnWidth(1, 180);
+  sheet.setColumnWidth(2, 100);
+  sheet.setColumnWidth(3, 140);
+  if (sheet.getLastRow() < 2) {
+    var adilson = randomPin_();
+    var fred = randomPin_();
+    sheet.getRange(2, 1, 2, 4).setValues([
+      ["Adilson", adilson, "aprovador", "Sim"],
+      ["Fred", fred, "aprovador", "Sim"],
+    ]);
+    Logger.log("PIN Adilson: " + adilson);
+    Logger.log("PIN Fred: " + fred);
+  }
+  return "Aba Usuários pronta. Os PINs novos estão na coluna PIN e no registro desta execução.";
+}
+
+function randomPin_() {
+  return String(1000 + Math.floor(Math.random() * 9000));
+}
+
+function listPeople_() {
+  var sheet = SpreadsheetApp.getActive().getSheetByName(USERS_SHEET);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).getDisplayValues();
+  var people = [];
+  for (var i = 0; i < values.length; i++) {
+    var name = String(values[i][0] || "").trim();
+    if (!name) continue;
+    if (!isActive_(values[i][3])) continue;
+    people.push({ name: name, role: fold_(values[i][2]) || "leitura" });
+  }
+  return people;
+}
+
+function findActiveUser_(name, pin) {
+  var sheet = SpreadsheetApp.getActive().getSheetByName(USERS_SHEET);
+  if (!sheet || sheet.getLastRow() < 2) return null;
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).getDisplayValues();
+  var wanted = fold_(name);
+  for (var i = 0; i < values.length; i++) {
+    if (fold_(values[i][0]) !== wanted) continue;
+    if (String(values[i][1] || "").trim() !== String(pin || "").trim()) return null;
+    if (!isActive_(values[i][3])) fail_("Usuário inativo.", "auth");
+    return { name: String(values[i][0]).trim(), role: fold_(values[i][2]) || "leitura" };
+  }
+  return null;
+}
+
+function usersExist_() {
+  var sheet = SpreadsheetApp.getActive().getSheetByName(USERS_SHEET);
+  return !!(sheet && sheet.getLastRow() >= 2);
+}
+
+function isActive_(value) {
+  var text = fold_(value);
+  return !text || text === "sim" || text === "ativo" || text === "true" || text === "1";
+}
+
+function actor_(data, roles) {
+  var named = findActiveUser_(data.name, data.pin);
+  if (named) {
+    if (roles.indexOf(named.role) === -1) fail_("Seu papel não permite esta ação.", "role");
+    return named;
+  }
+  if (usersExist_() && cleanText_(data.name, 80)) {
+    fail_("PIN incorreto.", "pin");
+  }
+  var expected = PropertiesService.getScriptProperties().getProperty("APPROVAL_PIN");
+  if (expected && String(data.pin || "") === String(expected)) {
+    if (roles.indexOf("aprovador") === -1) fail_("Seu papel não permite esta ação.", "role");
+    return { name: cleanText_(data.name, 80) || "Operador", role: "aprovador", legacy: true };
+  }
+  if (!expected && !usersExist_()) fail_("O PIN de aprovação ainda não foi configurado nas propriedades do script.", "pin-missing");
+  fail_("PIN incorreto.", "pin");
 }
 
 function pinConfigured_() {
