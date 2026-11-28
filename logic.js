@@ -477,12 +477,45 @@
     });
   }
 
+  function parseRealizadas(table) {
+    var matrix = tableMatrix(table || { cols: [], rows: [] });
+    var headerIndex = -1;
+    for (var i = 0; i < matrix.length; i++) {
+      var labels = matrix[i].map(fold);
+      if (labels.indexOf("id") !== -1 && labels.indexOf("atualizacao") !== -1) {
+        headerIndex = i;
+        break;
+      }
+    }
+    if (headerIndex < 0) return { items: [], headerFound: false };
+    var idCol = columnIndex(matrix[headerIndex], function (label) { return label === "id"; }, { allowLong: true });
+    if (idCol < 0) return { items: [], headerFound: false };
+    var items = [];
+    for (var r = headerIndex + 1; r < matrix.length; r++) {
+      var row = matrix[r];
+      var id = String(row[idCol] || "").trim();
+      if (!id || fold(id) === "id" || fold(id) === "total estimado") continue;
+      items.push({
+        id: id,
+        title: String(row[idCol + 1] || "").trim(),
+        detail: String(row[idCol + 2] || "").trim(),
+        level: String(row[idCol + 3] || "").trim(),
+        system: String(row[idCol + 5] || "").trim(),
+        date: String(row[idCol + 6] || "").trim(),
+        status: String(row[idCol + 7] || "").trim(),
+        note: String(row[idCol + 8] || "").trim(),
+      });
+    }
+    return { items: items, headerFound: true };
+  }
+
   return {
     fold: fold,
     cellText: cellText,
     parseDemands: parseDemands,
     parseSummary: parseSummary,
     parseRequests: parseRequests,
+    parseRealizadas: parseRealizadas,
     classifyDue: classifyDue,
     dueForItem: dueForItem,
     isClosed: isClosed,

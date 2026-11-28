@@ -20,6 +20,10 @@
     push: "off",
     pushHint: "",
     pushEndpoint: "",
+    urgency: "",
+    view: "",
+    detailId: "",
+    session: null,
   };
 
   var els = {};
@@ -147,6 +151,7 @@
       summary: model.summary || {},
       requests: model.requests || [],
       requestsReady: !!model.requestsReady,
+      doneLog: model.doneLog || [],
       updated: model.updated || (model.summary && model.summary.updated) || "",
       savedAt: model.savedAt || null,
       headerFound: model.headerFound !== false,
@@ -165,6 +170,7 @@
       items: parsed.items,
       requests: parsed.requests || [],
       requestsReady: !!parsed.requestsReady,
+      doneLog: parsed.doneLog || [],
       summary: summary,
       updated: summary.updated || parsed.updated || "",
       savedAt: new Date().toISOString(),
@@ -176,6 +182,12 @@
     var parsed = logic.parseRequests(requestTable);
     model.requests = parsed.items;
     model.requestsReady = parsed.headerFound;
+    return model;
+  }
+
+  function withDoneLog(model, table) {
+    var parsed = logic.parseRealizadas(table);
+    model.doneLog = parsed.items;
     return model;
   }
 
@@ -197,7 +209,13 @@
     } catch (e) {
       requestTable = null;
     }
-    return withRequests(buildModel(summaryTable, demandTable), requestTable);
+    var doneTable = null;
+    try {
+      doneTable = await loadSheet("Realizadas");
+    } catch (e) {
+      doneTable = null;
+    }
+    return withDoneLog(withRequests(buildModel(summaryTable, demandTable), requestTable), doneTable);
   }
 
   function canPing() {
@@ -369,11 +387,37 @@
     row('<rect x="4" y="6" width="16" height="12" rx="2"/>', "Franquia", summary.franchise);
     row('<path d="M4 7h16M4 12h16M4 17h10"/>', "Consolidadas", summary.changes);
     row('<path d="M12 8v8M8 12h8"/>', "Correções", summary.fixes);
+    rows.appendChild(sessionRow());
     rows.appendChild(notificationRow());
     els.list.appendChild(head);
     els.list.appendChild(banner);
     els.list.appendChild(rows);
     els.live.textContent = done + " de " + all + " concluídas";
+  }
+
+  function sessionRow() {
+    var line = document.createElement("button");
+    line.type = "button";
+    line.className = "row row-button";
+    line.appendChild(iconRow('<circle cx="12" cy="8" r="3"/><path d="M5 19c1.2-3 3.4-4.5 7-4.5S17.8 16 19 19"/>'));
+    if (state.session && state.session.name) {
+      line.appendChild(el("span", "", state.session.name));
+      line.appendChild(el("b", "", "Sair"));
+      line.addEventListener("click", function () {
+        state.session = null;
+        try { localStorage.removeItem("ujump-session"); } catch (e) { /* ignore */ }
+        showToast("Sessão encerrada", "ok");
+        render();
+      });
+    } else {
+      line.appendChild(el("span", "", "Entrar"));
+      line.appendChild(el("b", "", "PIN"));
+      line.addEventListener("click", function () {
+        state.view = "login";
+        render();
+      });
+    }
+    return line;
   }
 
   function notificationLabel() {
@@ -536,6 +580,7 @@
     top.appendChild(renderDue(item.due, item.closed));
     main.appendChild(top);
     main.appendChild(el("h2", "title", item.title));
+    main.addEventListener("click", function () { openDetail(item.id); });
     if (item.registered) main.appendChild(el("p", "meta", "Registro " + item.registered));
     card.appendChild(main);
 
@@ -602,11 +647,17 @@
     return /^https:\/\/script\.google\.com\/macros\/s\/.+\/exec\/?$/.test(webAppUrl());
   }
 
+  function readSession() {
+    try { return JSON.parse(localStorage.getItem("ujump-session") || "null"); } catch (e) { return null; }
+  }
+
   function storedPin() {
+    if (state.session && state.session.pin) return state.session.pin;
     try { return localStorage.getItem("ujump-approval-pin") || ""; } catch (e) { return ""; }
   }
 
   function storedName() {
+    if (state.session && state.session.name) return state.session.name;
     try { return localStorage.getItem("ujump-approver-name") || ""; } catch (e) { return ""; }
   }
 
@@ -889,6 +940,22 @@
     }
   }
 
+  function urgencyChips() {
+    var bar = el("div", "chips");
+    [["", "Todas"], ["overdue", "Atrasadas"], ["today", "Hoje"], ["tomorrow", "Amanhã"], ["soon", "Semana"], ["confirm", "A confirmar"]].forEach(function (pair) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "chip-filter" + (state.urgency === pair[0] ? " is-on" : "");
+      button.textContent = pair[1];
+      button.addEventListener("click", function () {
+        state.urgency = state.urgency === pair[0] ? "" : pair[0];
+        renderList();
+      });
+      bar.appendChild(button);
+    });
+    return bar;
+  }
+
   function dueGroups(items) {
     var order = [
       ["overdue", "Atrasadas"],
@@ -937,6 +1004,13 @@
     els.q.placeholder = "ID ou demanda";
     els.searchWrap.hidden = false;
     var shown = visibleItems();
+    if (state.filter === "ativas" && state.urgency) {
+      shown = shown.filter(function (item) {
+        var kind = item.due && item.due.kind;
+        if (state.urgency === "confirm") return kind === "confirm" || kind === "empty" || kind === "missing";
+        return kind === state.urgency;
+      });
+    }
     var filterLabel = state.filter === "ativas" ? "ativas" : state.filter === "concluidas" ? "concluídas" : "no total";
     if (state.query.trim()) {
       els.resultMeta.textContent = shown.length === 1
@@ -988,6 +1062,7 @@
     }
     var fragment = document.createDocumentFragment();
     if (state.filter === "ativas") {
+      fragment.appendChild(urgencyChips());
       dueGroups(shown).forEach(function (group) {
         fragment.appendChild(el("h2", "group-label", group.title));
         group.items.forEach(function (item) { fragment.appendChild(renderCard(item)); });
@@ -999,7 +1074,175 @@
     els.live.textContent = els.resultMeta.textContent + " " + filterLabel;
   }
 
+  function openDetail(id) {
+    state.detailId = id;
+    state.view = "";
+    render();
+  }
+
+  function renderLogin() {
+    els.app.classList.remove("is-resumo");
+    els.searchWrap.hidden = true;
+    els.progress.hidden = true;
+    els.hint.hidden = true;
+    els.resultMeta.hidden = true;
+    els.sub.hidden = false;
+    els.title.textContent = "Entrar";
+    els.sub.textContent = "Nome e PIN deste aparelho";
+    els.list.replaceChildren();
+    var form = el("form", "login");
+    var nameLabel = el("label", "", "Nome");
+    var name = document.createElement("input");
+    name.id = "login-name";
+    name.type = "text";
+    name.autocomplete = "username";
+    name.placeholder = "Adilson";
+    nameLabel.appendChild(name);
+    var pinLabel = el("label", "", "PIN");
+    var pin = document.createElement("input");
+    pin.id = "login-pin";
+    pin.type = "password";
+    pin.inputMode = "numeric";
+    pin.autocomplete = "current-password";
+    pin.placeholder = "4 dígitos";
+    pinLabel.appendChild(pin);
+    var submit = document.createElement("button");
+    submit.type = "submit";
+    submit.className = "btn-approve";
+    submit.textContent = "Entrar";
+    var cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "btn-quiet";
+    cancel.textContent = "Voltar";
+    cancel.addEventListener("click", function () {
+      state.view = "";
+      render();
+    });
+    form.appendChild(nameLabel);
+    form.appendChild(pinLabel);
+    form.appendChild(submit);
+    form.appendChild(cancel);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      submitLogin(name.value.trim(), pin.value.trim());
+    });
+    els.list.appendChild(form);
+    els.list.appendChild(el("p", "push-hint", "Adilson e Fred usam o PIN da aba Usuários. O PIN antigo da planilha ainda entra até essa aba existir."));
+  }
+
+  async function submitLogin(name, pin) {
+    if (!name || !pin) {
+      showToast("Informe nome e PIN", "err");
+      return;
+    }
+    var result = await callApproval({ action: "login", id: "login", name: name, pin: pin, comment: "" });
+    if (!result || result.ok === false) {
+      showToast((result && result.error) || "Não entrou", "err");
+      return;
+    }
+    state.session = { name: result.name || name, pin: pin, role: result.role || "aprovador" };
+    try { localStorage.setItem("ujump-session", JSON.stringify(state.session)); } catch (e) { /* ignore */ }
+    state.view = "";
+    showToast("Olá, " + state.session.name, "ok");
+    render();
+  }
+
+  function renderDetail() {
+    var item = null;
+    (state.model.items || []).forEach(function (candidate) {
+      if (candidate.id === state.detailId) item = candidate;
+    });
+    if (!item) {
+      state.detailId = "";
+      renderList();
+      return;
+    }
+    els.app.classList.remove("is-resumo");
+    els.searchWrap.hidden = true;
+    els.progress.hidden = true;
+    els.hint.hidden = true;
+    els.resultMeta.hidden = true;
+    els.title.textContent = item.id;
+    els.sub.hidden = false;
+    els.sub.textContent = item.title;
+    els.list.replaceChildren();
+    var back = document.createElement("button");
+    back.type = "button";
+    back.className = "back";
+    back.textContent = "Voltar";
+    back.addEventListener("click", function () {
+      state.detailId = "";
+      render();
+    });
+    els.list.appendChild(back);
+    var facts = el("article", "card");
+    var body = el("div", "card-main");
+    body.appendChild(el("p", "field-label", "Situação"));
+    body.appendChild(el("p", "title", item.status));
+    body.appendChild(el("p", "field-label", "Prazo"));
+    body.appendChild(renderDue(item.due, item.closed));
+    if (item.registered) {
+      body.appendChild(el("p", "field-label", "Registro"));
+      body.appendChild(el("p", "detail", item.registered));
+    }
+    if (item.next) {
+      body.appendChild(el("p", "field-label", "Próximo passo"));
+      body.appendChild(el("p", "detail", item.next));
+    }
+    facts.appendChild(body);
+    els.list.appendChild(facts);
+    var timeline = el("div", "timeline");
+    timeline.appendChild(el("h2", "group-label", "Histórico"));
+    historyOf(item).forEach(function (event) {
+      var step = el("article", "card");
+      var inner = el("div", "card-main");
+      inner.appendChild(el("p", "field-label", event.when || "Data não informada"));
+      inner.appendChild(el("p", "detail", event.text));
+      step.appendChild(inner);
+      timeline.appendChild(step);
+    });
+    els.list.appendChild(timeline);
+    if (!item.closed) {
+      var finish = document.createElement("button");
+      finish.type = "button";
+      finish.className = "btn-complete";
+      finish.textContent = "Concluir";
+      finish.disabled = !approvalsEnabled();
+      finish.addEventListener("click", function () { decide("complete", item); });
+      els.list.appendChild(finish);
+    }
+  }
+
+  function historyOf(item) {
+    var events = [];
+    if (item.registered) events.push({ when: item.registered, text: "Registrada em acompanhamento" });
+    (state.model.requests || []).forEach(function (request) {
+      if (request.createdId !== item.id && request.id !== item.id) return;
+      if (request.person || request.askedOn) {
+        events.push({ when: request.askedOn, text: "Pedida por " + (request.person || "alguém") });
+      }
+      if (request.decidedBy || request.decidedOn) {
+        events.push({ when: request.decidedOn, text: (request.state === "rejected" ? "Recusada" : "Aprovada") + " por " + (request.decidedBy || "não informado") });
+      }
+      if (request.note) events.push({ when: request.decidedOn, text: request.note });
+    });
+    (state.model.doneLog || []).forEach(function (entry) {
+      if (entry.id !== item.id) return;
+      events.push({ when: entry.date, text: "Em Realizadas" + (entry.note ? ". " + entry.note : "") });
+    });
+    if (item.closed) events.push({ when: item.due && item.due.label, text: "Marcada como concluída" });
+    return events;
+  }
+
   function render() {
+    if (state.view === "login") {
+      renderLogin();
+      return;
+    }
+    if (state.detailId) {
+      renderDetail();
+      return;
+    }
     var model = state.model;
     if (model.updated) {
       els.updated.textContent = "Atualizado em " + model.updated;
@@ -1062,6 +1305,8 @@
 
   function selectFilter(filter) {
     state.filter = filter;
+    state.view = "";
+    state.detailId = "";
     document.querySelectorAll("[data-filter]").forEach(function (button) {
       var selected = button.getAttribute("data-filter") === filter;
       button.setAttribute("aria-selected", selected ? "true" : "false");
@@ -1179,6 +1424,7 @@
   }
 
   async function start() {
+    state.session = readSession();
     els = {
       refresh: $("refresh"),
       updated: $("updated"),
