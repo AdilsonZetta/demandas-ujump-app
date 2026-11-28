@@ -6,7 +6,13 @@ Ao aprovar, o script marca a linha em **Solicitações** como `Aprovada` e cria 
 
 A ação `complete` conclui uma demanda `P-xx`. Em **Acompanhamento** ela grava `Situação` = `Concluído` e `Data de conclusão` = hoje (America/Sao_Paulo). Em **Realizadas** ela acrescenta uma linha com o mesmo ID, o título, o próximo passo, `Sistema` = `Eventos UJUMP`, a data de hoje, `Situação` = `Concluído` e a observação de quem concluiu. Não preenche nível nem créditos, para não alterar a soma da franquia.
 
-O `health` continua devolvendo `ok` e `ready`, e também lista `actions`: `health`, `approve`, `reject`, `complete`.
+O `health` continua devolvendo `ok` e `ready`, e também lista `actions` e `version`. A versão desta cópia é `2026-11-28-financeiro`. As ações são `health`, `people`, `login`, `approve`, `reject`, `complete`, `payment` e `payment_void`.
+
+## Pagamentos
+
+Rode `setupPagamentos` uma vez, ou registre o primeiro pagamento no app: a aba **Pagamentos** é criada de novo sem duplicar o cabeçalho. Colunas: ID (`PG-01`), Data, Valor, Lançado por, Observação, Status (`Ativo` ou `Estornado`). Só um aprovador lança ou estorna. Estornar muda o status; a linha permanece. Cada lançamento envia o aviso `Pagamento registrado: R$ X`.
+
+O valor de cada crédito é R$ 30. Para mudar, edite a célula I1 da aba Pagamentos (H1 fica com o rótulo `Valor por crédito`) ou defina a propriedade de script `CREDIT_BRL`. Se I1 estiver vazia, o script grava nela o valor da propriedade, ou 30. O app lê essa célula pela planilha. Créditos em branco em Realizadas não entram na soma.
 
 Para publicar esta versão sem trocar o URL: **Implantar → Gerenciar implantações → Editar (lápis) → Versão: Nova versão → Implantar**.
 

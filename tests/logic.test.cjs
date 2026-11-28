@@ -150,6 +150,16 @@ async function testLiveSheet() {
   assert.strictEqual(active[0].id, "P-11");
   const missingSheet = L.parseRequests(resumo);
   assert.strictEqual(missingSheet.headerFound, false);
+  const realizadas = L.parseRealizadas(await load("Realizadas"));
+  assert.strictEqual(realizadas.headerFound, true);
+  const chat = realizadas.items.filter(function (item) { return item.id === "NOV-001"; })[0];
+  assert.ok(chat, "NOV-001 em Realizadas");
+  assert.strictEqual(chat.credits, 3);
+  assert.ok(realizadas.items.some(function (item) { return item.credits == null; }));
+  const books = L.finance(realizadas.items, [], null);
+  assert.strictEqual(books.rate, 30);
+  assert.ok(books.credits >= 11);
+  assert.strictEqual(books.due, Math.round(books.credits * 30 * 100) / 100);
   const requests = L.parseRequests({
     cols: ["ID", "Data do pedido", "Solicitante", "Demanda", "Descrição", "Status", "Aprovado por", "Data da decisão", "Observação", "Item criado"].map(function (label) {
       return { label: label };
@@ -167,11 +177,73 @@ async function testLiveSheet() {
   assert.strictEqual(L.requestCounts(requests.items).pending, 1);
 }
 
+function realizadasTable() {
+  return {
+    cols: ["", "", "", "", "", "", "", "", "", ""].map(function () { return { label: "" }; }),
+    rows: [
+      row(["", "Atualizações", "", "", "", "", "", "", "", ""]),
+      row(["", "ID", "Atualização", "Explicação", "Nível sugerido", "Créditos estimados", "Sistema", "Data do registro", "Situação", "Observação"]),
+      row(["", "NOV-001", "Chat interno", "Conversas", "Grande", "3", "Eventos UJUMP", "25/11/2026", "Concluído", ""]),
+      row(["", "NOV-005", "Respostas rápidas", "Atalho", "Correção", "0", "Eventos UJUMP", "25/11/2026", "Concluído", ""]),
+      row(["", "P-07", "Tempo de inatividade", "Três minutos", "", "", "Eventos UJUMP", "26/11/2026", "Concluído", "Concluído no aplicativo."]),
+    ],
+  };
+}
+
+function testFinance() {
+  const done = L.parseRealizadas(realizadasTable());
+  assert.strictEqual(done.headerFound, true);
+  assert.strictEqual(done.creditColumn, 5);
+  const gviz = L.parseRealizadas({
+    cols: new Array(12).fill(0).map(function (_, index) { return { label: index === 1 ? "titulo longo" : "" }; }),
+    rows: [
+      row(["", "ID", "Atualização", "Explicação", "Nível sugerido", "", "Sistema", "", "Situação", "Observação", "Nível sugerido", "Créditos estimados"]),
+      row(["", "NOV-001", "Chat", "Texto", "Grande", 3, "Eventos UJUMP", "25/11/2026", "Concluído", ""]),
+    ],
+  });
+  assert.strictEqual(gviz.creditColumn, 5);
+  assert.strictEqual(gviz.items[0].credits, 3);
+  assert.strictEqual(done.items[0].credits, 3);
+  assert.strictEqual(done.items[1].credits, 0);
+  assert.strictEqual(done.items[2].credits, null);
+  const payments = L.parsePayments({
+    cols: ["ID", "Data", "Valor", "Lançado por", "Observação", "Status", "", "Valor por crédito", "40"].map(function (label) {
+      return { label: label };
+    }),
+    rows: [
+      row(["PG-01", "26/11/2026", "R$ 60,00", "Adilson", "Primeiro", "Ativo"]),
+      row(["PG-03", "28/11/2026", "R$ 30,00", "Fred", "", "Estornado"]),
+      row(["PG-02", "27/11/2026", "90", "Adilson", "Pix", "Ativo"]),
+    ],
+  });
+  assert.strictEqual(payments.headerFound, true);
+  assert.strictEqual(payments.rate, 40);
+  assert.deepStrictEqual(payments.items.map(function (item) { return item.id; }), ["PG-03", "PG-02", "PG-01"]);
+  assert.strictEqual(payments.items[0].voided, true);
+  const summary = L.finance(done.items, payments.items, payments.rate);
+  assert.strictEqual(summary.demands, 3);
+  assert.strictEqual(summary.credits, 3);
+  assert.strictEqual(summary.missing.length, 1);
+  assert.strictEqual(summary.missing[0].id, "P-07");
+  assert.strictEqual(summary.rate, 40);
+  assert.strictEqual(summary.due, 120);
+  assert.strictEqual(summary.paid, 150);
+  assert.strictEqual(summary.balance, -30);
+  assert.strictEqual(L.formatBRL(1234.5), "R$ 1.234,50");
+  assert.strictEqual(L.parseMoney("R$ 1.500,00"), 1500);
+  const fallback = L.finance(done.items, [], null);
+  assert.strictEqual(fallback.rate, L.CREDIT_BRL);
+  assert.strictEqual(fallback.due, 90);
+  const missingSheet = L.parsePayments({ cols: [{ label: "Resumo" }], rows: [] });
+  assert.strictEqual(missingSheet.headerFound, false);
+}
+
 (async function main() {
   testClassify();
   testHeaderAndBlanks();
   testTitleRowBeforeHeaders();
   testSummary();
+  testFinance();
   await testLiveSheet();
   console.log("logic tests ok");
 })().catch(function (error) {

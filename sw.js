@@ -2,7 +2,7 @@
    A planilha pública não envia CORS. O app carrega o gviz como script.
    Rede primeiro: com internet, a resposta nova segue para a página.
    Sem rede, devolve o último script confirmado e, se faltar, o modelo salvo. */
-var SHELL_CACHE = "ujump-shell-v9";
+var SHELL_CACHE = "ujump-shell-v10";
 var DATA_CACHE = "ujump-data-v1";
 var SHELL_FILES = [
   "index.html",
@@ -147,7 +147,7 @@ self.addEventListener("push", function (event) {
     payload = { body: event.data ? event.data.text() : "" };
   }
   var target = payload.url || "./";
-  event.waitUntil(self.registration.showNotification(payload.title || "Demandas UJUMP", {
+  event.waitUntil(self.registration.showNotification(payload.title || "Demandas", {
     body: payload.body || "",
     icon: abs("icons/icon-192.png"),
     badge: abs("icons/icon-192.png"),

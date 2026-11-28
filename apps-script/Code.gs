@@ -6,12 +6,17 @@
 var REQUEST_SHEET = "Solicitações";
 var TRACKING_SHEET = "Acompanhamento";
 var DONE_SHEET = "Realizadas";
+var PAYMENT_SHEET = "Pagamentos";
 var STATUS_PENDING = "Aguardando aprovação";
 var STATUS_APPROVED = "Aprovada";
 var STATUS_REJECTED = "Recusada";
 var STATUS_DONE = "Concluído";
-var ACTIONS = ["health", "people", "login", "approve", "reject", "complete"];
-var SCRIPT_VERSION = "2026-11-28-complete-notify";
+var STATUS_PAYMENT = "Ativo";
+var STATUS_VOID = "Estornado";
+var CREDIT_BRL = 30;
+var ACTIONS = ["health", "people", "login", "approve", "reject", "complete", "payment", "payment_void"];
+var SCRIPT_VERSION = "2026-11-28-financeiro";
+var PAYMENT_HEADERS = ["ID", "Data", "Valor", "Lançado por", "Observação", "Status"];
 var USERS_SHEET = "Usuários";
 var REQUEST_HEADERS = [
   "ID",
@@ -77,7 +82,13 @@ function handle_(data, callback) {
   var action = String((data && data.action) || "health");
   try {
     if (action === "health") {
-      return respond_({ ok: true, ready: pinConfigured_(), actions: ACTIONS, version: SCRIPT_VERSION }, callback);
+      return respond_({
+        ok: true,
+        ready: pinConfigured_(),
+        actions: ACTIONS,
+        version: SCRIPT_VERSION,
+        creditBrl: creditRate_(),
+      }, callback);
     }
     if (action === "people") {
       return respond_({ ok: true, people: listPeople_() }, callback);
@@ -92,7 +103,15 @@ function handle_(data, callback) {
     var roles = action === "complete" ? ["aprovador", "executor"] : ["aprovador"];
     var user = actor_(data, roles);
     data.name = user.name;
-    var result = action === "approve" ? approve_(data) : action === "reject" ? reject_(data) : complete_(data);
+    var result = action === "approve"
+      ? approve_(data)
+      : action === "reject"
+        ? reject_(data)
+        : action === "payment"
+          ? payment_(data)
+          : action === "payment_void"
+            ? paymentVoid_(data)
+            : complete_(data);
     return respond_(result, callback);
   } catch (err) {
     return respond_({
@@ -202,6 +221,159 @@ function complete_(data) {
       already: alreadyDone,
     };
   });
+}
+
+function setupPagamentos() {
+  var sheet = ensurePaymentSheet_();
+  SpreadsheetApp.flush();
+  return "Aba " + sheet.getName() + " pronta. Valor por crédito: " + creditRate_() + ".";
+}
+
+function payment_(data) {
+  return withLock_(function () {
+    var amount = parseMoney_(data.amount);
+    if (amount == null || amount <= 0) fail_("Informe o valor pago.", "amount");
+    if (amount > 10000000) fail_("Valor acima do limite.", "amount");
+    var when = parseInputDate_(data.date) || today_();
+    var note = cleanText_(data.comment, 2000);
+    var name = cleanText_(data.name, 80);
+    var sheet = ensurePaymentSheet_();
+    var map = paymentMap_(sheet);
+    var id = nextPaymentId_(sheet, map);
+    var row = Math.max(sheet.getLastRow(), map.headerRow) + 1;
+    sheet.getRange(row, map.id).setValue(id);
+    sheet.getRange(row, map.date).setValue(when).setNumberFormat("dd/MM/yyyy");
+    sheet.getRange(row, map.amount).setValue(amount).setNumberFormat('"R$" #,##0.00');
+    sheet.getRange(row, map.person).setValue(name);
+    if (map.note) sheet.getRange(row, map.note).setValue(note);
+    sheet.getRange(row, map.status).setValue(STATUS_PAYMENT);
+    notify_(
+      "Pagamento registrado: " + formatMoney_(amount),
+      id + (name ? " · " + name : "") + (note ? " · " + note : ""),
+      "/?tab=financeiro"
+    );
+    return { ok: true, id: id, amount: amount, date: Utilities.formatDate(when, Session.getScriptTimeZone() || "America/Sao_Paulo", "dd/MM/yyyy"), status: STATUS_PAYMENT };
+  });
+}
+
+function paymentVoid_(data) {
+  return withLock_(function () {
+    var id = String(data.id || "").trim();
+    if (!/^PG-\d+$/i.test(id)) fail_("Informe um pagamento PG-01.", "id");
+    var sheet = ensurePaymentSheet_();
+    var map = paymentMap_(sheet);
+    var found = findPaymentRow_(sheet, map, id);
+    var status = fold_(sheet.getRange(found.row, map.status).getDisplayValue());
+    if (status.indexOf("estorn") !== -1) {
+      return { ok: true, id: found.id, status: STATUS_VOID, already: true };
+    }
+    sheet.getRange(found.row, map.status).setValue(STATUS_VOID);
+    return { ok: true, id: found.id, status: STATUS_VOID };
+  });
+}
+
+function ensurePaymentSheet_() {
+  var ss = SpreadsheetApp.getActive();
+  var sheet = ss.getSheetByName(PAYMENT_SHEET);
+  if (!sheet) sheet = ss.insertSheet(PAYMENT_SHEET);
+  var width = PAYMENT_HEADERS.length;
+  var headers = sheet.getLastColumn() ? sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), width)).getDisplayValues()[0] : [];
+  if (fold_(headers[0]) !== "id") {
+    sheet.getRange(1, 1, 1, width).setValues([PAYMENT_HEADERS]);
+  }
+  sheet.getRange(1, 1, 1, width).setBackground("#000000").setFontColor("#ffffff").setFontWeight("bold");
+  sheet.setFrozenRows(1);
+  sheet.setColumnWidth(1, 90);
+  sheet.setColumnWidth(2, 120);
+  sheet.setColumnWidth(3, 140);
+  sheet.setColumnWidth(4, 160);
+  sheet.setColumnWidth(5, 280);
+  sheet.setColumnWidth(6, 120);
+  var statusRule = SpreadsheetApp.newDataValidation().requireValueInList([STATUS_PAYMENT, STATUS_VOID], true).setAllowInvalid(false).build();
+  sheet.getRange(2, 6, Math.max(sheet.getMaxRows() - 1, 1), 1).setDataValidation(statusRule);
+  var rateLabel = String(sheet.getRange(1, 8).getDisplayValue() || "").trim();
+  if (!rateLabel) sheet.getRange(1, 8).setValue("Valor por crédito");
+  if (!String(sheet.getRange(1, 9).getDisplayValue() || "").trim()) {
+    sheet.getRange(1, 9).setValue(creditRate_()).setNumberFormat('"R$" #,##0.00');
+  }
+  return sheet;
+}
+
+function paymentMap_(sheet) {
+  var headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), PAYMENT_HEADERS.length)).getDisplayValues()[0];
+  return {
+    headerRow: 1,
+    id: columnBy_(headers, function (label) { return label === "id"; }) || 1,
+    date: columnBy_(headers, function (label) { return label === "data" || label.indexOf("data") === 0; }) || 2,
+    amount: columnBy_(headers, function (label) { return label === "valor"; }) || 3,
+    person: columnBy_(headers, function (label) { return label.indexOf("lancado") !== -1; }) || 4,
+    note: columnBy_(headers, function (label) { return label.indexOf("observ") !== -1; }) || 5,
+    status: columnBy_(headers, function (label) { return label === "status" || label.indexOf("status") === 0; }) || 6,
+  };
+}
+
+function nextPaymentId_(sheet, map) {
+  var last = sheet.getLastRow();
+  var max = 0;
+  if (last > map.headerRow) {
+    var values = sheet.getRange(map.headerRow + 1, map.id, last - map.headerRow, 1).getDisplayValues();
+    values.forEach(function (row) {
+      var match = /^PG-(\d+)$/i.exec(String(row[0] || "").trim());
+      if (match) max = Math.max(max, Number(match[1]));
+    });
+  }
+  return formatCode_("PG", max + 1);
+}
+
+function findPaymentRow_(sheet, map, id) {
+  var last = sheet.getLastRow();
+  if (last <= map.headerRow) fail_("Não encontrei o pagamento " + id + ".", "missing");
+  var values = sheet.getRange(map.headerRow + 1, map.id, last - map.headerRow, 1).getDisplayValues();
+  var wanted = id.toUpperCase();
+  for (var i = 0; i < values.length; i++) {
+    var current = String(values[i][0] || "").trim();
+    if (current.toUpperCase() === wanted) return { row: map.headerRow + 1 + i, id: current };
+  }
+  fail_("Não encontrei o pagamento " + id + ".", "missing");
+}
+
+function creditRate_() {
+  var sheet = SpreadsheetApp.getActive().getSheetByName(PAYMENT_SHEET);
+  if (sheet) {
+    var label = fold_(sheet.getRange(1, 8).getDisplayValue());
+    if (label.indexOf("valor por credito") !== -1 || label.indexOf("valor do credito") !== -1) {
+      var fromCell = parseMoney_(sheet.getRange(1, 9).getValue());
+      if (fromCell != null && fromCell >= 0) return fromCell;
+    }
+  }
+  var prop = PropertiesService.getScriptProperties().getProperty("CREDIT_BRL");
+  var fromProp = parseMoney_(prop);
+  if (fromProp != null && fromProp >= 0) return fromProp;
+  return CREDIT_BRL;
+}
+
+function parseMoney_(value) {
+  if (typeof value === "number" && isFinite(value)) return Math.round(value * 100) / 100;
+  var cleaned = String(value || "").trim().replace(/R\$/ig, "").replace(/\s/g, "");
+  if (!cleaned) return null;
+  if (cleaned.indexOf(",") !== -1) cleaned = cleaned.replace(/\./g, "").replace(",", ".");
+  if (!/^\d+(\.\d+)?$/.test(cleaned)) return null;
+  return Math.round(Number(cleaned) * 100) / 100;
+}
+
+function parseInputDate_(value) {
+  var iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || "").trim());
+  if (iso) return new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+  return parseSheetDate_(value);
+}
+
+function formatMoney_(value) {
+  var cents = Math.round(Number(value) * 100);
+  var negative = cents < 0;
+  cents = Math.abs(cents);
+  var whole = String(Math.floor(cents / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  var frac = ("0" + (cents % 100)).slice(-2);
+  return (negative ? "-R$ " : "R$ ") + whole + "," + frac;
 }
 
 function findTrackingItem_(sheet, id) {
