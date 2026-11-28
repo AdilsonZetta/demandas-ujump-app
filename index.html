@@ -3,8 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#1e4634" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#101412" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#000000">
   <meta name="description" content="Acompanhamento das demandas de Eventos UJUMP, com situação, prazo e próximo passo.">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -24,24 +23,33 @@
 <body>
   <div class="app">
     <header class="topbar">
-      <div class="topbar-copy">
-        <p class="brand">Grupo Zetta | Eventos UJUMP</p>
-        <h1 id="screen-title">Demandas</h1>
+      <div class="progress" id="progress">
+        <div class="progress-meta">
+          <span id="progress-label">0 de 0</span>
+          <span>Concluídas</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
       </div>
+      <div class="topbar-row">
+        <div>
+          <h1 id="screen-title">Ativas</h1>
+          <p id="screen-sub" class="sub">Prazos das demandas em aberto</p>
+        </div>
       <button id="refresh" type="button" aria-label="Atualizar">
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M20 12a8 8 0 1 1-2.1-5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
           <path d="M20 4.5V9h-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
       </button>
+      </div>
     </header>
 
     <div class="subbar" id="subbar">
-      <p id="updated" class="updated">Carregando a planilha…</p>
       <label class="search" id="search-wrap">
-        <span class="sr">Buscar</span>
-        <input id="q" type="search" placeholder="Buscar por ID ou demanda" autocomplete="off" enterkeyhint="search">
+        <span class="field-label">Buscar</span>
+        <input id="q" type="search" placeholder="ID ou demanda" autocomplete="off" enterkeyhint="search">
       </label>
+      <p id="updated" class="updated">Carregando a planilha</p>
     </div>
 
     <div id="ptr" class="ptr" aria-hidden="true">Puxe para atualizar</div>
@@ -51,22 +59,18 @@
     <main id="list" class="list"></main>
 
     <nav class="tabbar" role="tablist" aria-label="Seções">
-      <button type="button" role="tab" data-filter="ativas" aria-selected="true">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4 6h.01M4 12h.01M4 18h.01" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
-        <span>Ativas</span>
+      <button type="button" role="tab" data-filter="ativas" aria-selected="true" aria-label="Ativas">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
       </button>
-      <button type="button" role="tab" data-filter="aprovar" aria-selected="false" tabindex="-1">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
-        <span>Aguardando aprovação</span>
+      <button type="button" role="tab" data-filter="aprovar" aria-selected="false" tabindex="-1" aria-label="Aguardando aprovação">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2"/></svg>
         <em class="badge-count" data-count="approval" hidden>0</em>
       </button>
-      <button type="button" role="tab" data-filter="concluidas" aria-selected="false" tabindex="-1">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 12.2 11 14.7 15.7 9.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span>Concluídas</span>
+      <button type="button" role="tab" data-filter="concluidas" aria-selected="false" tabindex="-1" aria-label="Concluídas">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m8.5 12.2 2.5 2.5 4.7-5.2"/></svg>
       </button>
-      <button type="button" role="tab" data-filter="resumo" aria-selected="false" tabindex="-1">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="4" width="7" height="7" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="13" width="7" height="7" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="13" width="7" height="7" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
-        <span>Resumo</span>
+      <button type="button" role="tab" data-filter="resumo" aria-selected="false" tabindex="-1" aria-label="Resumo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="3"/><path d="M5 19c1.2-3 3.4-4.5 7-4.5S17.8 16 19 19"/></svg>
       </button>
     </nav>
 

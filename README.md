@@ -1,5 +1,7 @@
 # Demandas UJUMP
 
+Interface visual adapted with unslop by Damir Sokolovsky (@heydamir), CC BY 4.0.
+
 PWA em português para acompanhar as demandas ativas de Eventos UJUMP no celular. O site é estático e lê a planilha pública ao abrir, ao tocar em Atualizar, ao puxar a lista e quando o app volta ao foco.
 
 Grupo Zetta | Eventos UJUMP

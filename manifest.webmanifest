@@ -9,8 +9,8 @@
   "scope": "/demandas-ujump-app/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#f3efe6",
-  "theme_color": "#1e4634",
+  "background_color": "#000000",
+  "theme_color": "#000000",
   "icons": [
     {
       "src": "icons/icon-192.png",

@@ -317,33 +317,59 @@
     return box;
   }
 
+  function iconRow(path) {
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.5");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = path;
+    return svg;
+  }
+
   function renderResumo() {
     var summary = state.model.summary || {};
     var totals = logic.counts(state.model.items || []);
+    var pending = Number(summary.pending || totals.active);
+    var done = totals.closed;
+    var all = totals.all || pending + done;
     els.searchWrap.hidden = true;
     els.hint.hidden = true;
     els.resultMeta.hidden = true;
     els.list.replaceChildren();
-    var grid = el("div", "stats");
-    function tile(label, value, wide) {
+    var head = el("header", "profile");
+    head.appendChild(el("div", "mark", "U"));
+    head.appendChild(el("p", "profile-name", "Demandas Eventos UJUMP"));
+    head.appendChild(el("p", "profile-sub", "Grupo Zetta"));
+    var banner = el("article", "verify");
+    var check = el("div", "verify-check");
+    check.appendChild(iconRow('<path d="m8 12.5 2.5 2.5L16 9.5"/>'));
+    var copy = el("div", "");
+    copy.appendChild(el("strong", "", done + " de " + all + " concluídas"));
+    copy.appendChild(el("span", "", summary.updated ? "Atualizado em " + summary.updated : "Lista de acompanhamento"));
+    banner.appendChild(check);
+    banner.appendChild(copy);
+    var rows = el("div", "rows");
+    function row(svg, label, value) {
       if (value == null || value === "") return;
-      var node = el("article", "stat" + (wide ? " stat-wide" : ""));
-      node.appendChild(el("span", "", label));
-      node.appendChild(el("strong", "", String(value)));
-      grid.appendChild(node);
+      var line = el("div", "row");
+      line.appendChild(iconRow(svg));
+      line.appendChild(el("span", "", label));
+      line.appendChild(el("b", "", String(value)));
+      rows.appendChild(line);
     }
-    tile("Pendências", summary.pending || totals.active);
-    tile("Concluídas na lista", totals.closed);
-    tile("Créditos estimados", summary.credits);
-    tile("Franquia por ciclo", summary.franchise);
-    tile("Alterações consolidadas", summary.changes, true);
-    tile("Correções", summary.fixes);
-    if (!grid.childElementCount) {
-      els.list.appendChild(emptyState("Resumo indisponível", "A aba Resumo da planilha não trouxe os números."));
-      return;
-    }
-    els.list.appendChild(grid);
-    els.live.textContent = "Resumo da planilha";
+    row('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l2 2"/>', "Pendências", summary.pending || totals.active);
+    row('<path d="m8 12.5 2.5 2.5L16 9.5"/>', "Concluídas", totals.closed);
+    row('<path d="M12 3v18M7 8h7a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h8"/>', "Créditos", summary.credits);
+    row('<rect x="4" y="6" width="16" height="12" rx="2"/>', "Franquia", summary.franchise);
+    row('<path d="M4 7h16M4 12h16M4 17h10"/>', "Consolidadas", summary.changes);
+    row('<path d="M12 8v8M8 12h8"/>', "Correções", summary.fixes);
+    els.list.appendChild(head);
+    els.list.appendChild(banner);
+    els.list.appendChild(rows);
+    els.live.textContent = done + " de " + all + " concluídas";
   }
 
   function renderDue(due, closed) {
@@ -689,7 +715,7 @@
       ? "1 pedido aguardando aprovação"
       : counts.pending + " pedidos aguardando aprovação";
     els.hint.hidden = true;
-    els.q.placeholder = "Buscar pedido";
+    els.q.placeholder = "ID ou pedido";
     els.searchWrap.hidden = false;
     els.list.replaceChildren();
     if (!approvalsEnabled()) {
@@ -763,6 +789,7 @@
         node.hidden = approval.pending === 0;
       }
     });
+    els.app.classList.toggle("is-resumo", state.filter === "resumo");
     if (state.filter === "resumo") {
       renderResumo();
       return;
@@ -772,7 +799,7 @@
       els.live.textContent = els.resultMeta.textContent;
       return;
     }
-    els.q.placeholder = "Buscar por ID ou demanda";
+    els.q.placeholder = "ID ou demanda";
     els.searchWrap.hidden = false;
     var shown = visibleItems();
     var filterLabel = state.filter === "ativas" ? "ativas" : state.filter === "concluidas" ? "concluídas" : "no total";
@@ -800,17 +827,17 @@
     if (overdueCount > 0) {
       els.hint.hidden = false;
       els.hint.textContent = overdueCount === 1
-        ? "1 demanda atrasada."
-        : overdueCount + " demandas atrasadas.";
+        ? "1 demanda atrasada"
+        : overdueCount + " demandas atrasadas";
     } else if (todayCount > 0 && state.filter !== "concluidas" && !state.query.trim()) {
       els.hint.hidden = false;
-      els.hint.textContent = todayCount === 1 ? "1 vence hoje." : todayCount + " vencem hoje.";
+      els.hint.textContent = todayCount === 1 ? "1 vence hoje" : todayCount + " vencem hoje";
     } else if (tomorrowCount > 0 && state.filter !== "concluidas" && !state.query.trim()) {
       els.hint.hidden = false;
-      els.hint.textContent = tomorrowCount === 1 ? "1 vence amanhã." : tomorrowCount + " vencem amanhã.";
+      els.hint.textContent = tomorrowCount === 1 ? "1 vence amanhã" : tomorrowCount + " vencem amanhã";
     } else if (state.filter !== "concluidas" && !state.query.trim() && hasConfirm && !hasRealDate && activeShown.length) {
       els.hint.hidden = false;
-      els.hint.textContent = "As datas de conclusão seguem a confirmar até serem combinadas.";
+      els.hint.textContent = "As datas de conclusão seguem a confirmar";
     } else {
       els.hint.hidden = true;
       els.hint.textContent = "";
@@ -856,12 +883,25 @@
       if (saved) els.updated.textContent += " · lido às " + saved.timeText;
     }
     var titles = {
-      ativas: "Demandas",
-      aprovar: "Aguardando aprovação",
+      ativas: "Ativas",
+      aprovar: "Aprovação",
       concluidas: "Concluídas",
       resumo: "Resumo",
     };
-    els.title.textContent = titles[state.filter] || "Demandas";
+    var subs = {
+      ativas: "Prazos das demandas em aberto",
+      aprovar: "Pedidos que ainda precisam de uma decisão",
+      concluidas: "Demandas já encerradas",
+      resumo: "",
+    };
+    els.title.textContent = titles[state.filter] || "Ativas";
+    els.sub.textContent = subs[state.filter] || "";
+    els.sub.hidden = !subs[state.filter];
+    var totals = logic.counts(model.items || []);
+    var ratio = totals.all ? totals.closed / totals.all : 0;
+    els.progress.hidden = state.filter !== "ativas";
+    els.progressLabel.textContent = totals.closed + " de " + totals.all;
+    els.progressFill.style.width = Math.round(ratio * 100) + "%";
     renderList();
   }
 
@@ -1008,6 +1048,11 @@
       refresh: $("refresh"),
       updated: $("updated"),
       title: $("screen-title"),
+      sub: $("screen-sub"),
+      app: document.querySelector(".app"),
+      progress: $("progress"),
+      progressLabel: $("progress-label"),
+      progressFill: $("progress-fill"),
       list: $("list"),
       q: $("q"),
       searchWrap: $("search-wrap"),
