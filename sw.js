@@ -2,7 +2,7 @@
    A planilha pública não envia CORS. O app carrega o gviz como script.
    Rede primeiro: com internet, a resposta nova segue para a página.
    Sem rede, devolve o último script confirmado e, se faltar, o modelo salvo. */
-var SHELL_CACHE = "ujump-shell-v10";
+var SHELL_CACHE = "ujump-shell-v11";
 var DATA_CACHE = "ujump-data-v1";
 var SHELL_FILES = [
   "index.html",
@@ -71,7 +71,7 @@ self.addEventListener("activate", function (event) {
 function networkFirstSheet(request) {
   var key = sheetCacheKey(request.url);
   var sheet = new URL(request.url).searchParams.get("sheet") || "";
-  return fetch(request).then(function (fresh) {
+  return fetch(request, { cache: "no-store" }).then(function (fresh) {
     if (request.destination === "script") {
       pendingSheets[sheet] = { key: key, response: fresh.clone() };
     }
@@ -139,6 +139,30 @@ self.addEventListener("fetch", function (event) {
   }
 });
 
+function scopedNotificationUrl(raw) {
+  var scopeHref = (self.registration && self.registration.scope) || new URL("./", self.location).href;
+  var scope = new URL(scopeHref);
+  var value = String(raw || "").trim();
+  if (!value) return new URL("./", scope).href;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value)) {
+    var absolute;
+    try {
+      absolute = new URL(value);
+    } catch (err) {
+      return new URL("./", scope).href;
+    }
+    if (absolute.href.indexOf(scope.href) === 0) return absolute.href;
+    if (absolute.origin !== scope.origin) return new URL("./", scope).href;
+    value = absolute.pathname + absolute.search + absolute.hash;
+  }
+  if (value.charAt(0) === "/") {
+    if (value.indexOf(scope.pathname) === 0) return new URL(value, scope.origin).href;
+    value = "./" + value.replace(/^\/+/, "");
+  }
+  if (value.charAt(0) === "?" || value.charAt(0) === "#") value = "./" + value;
+  return new URL(value, scope).href;
+}
+
 self.addEventListener("push", function (event) {
   var payload = {};
   try {
@@ -146,7 +170,7 @@ self.addEventListener("push", function (event) {
   } catch (err) {
     payload = { body: event.data ? event.data.text() : "" };
   }
-  var target = payload.url || "./";
+  var target = scopedNotificationUrl(payload.url || "./");
   event.waitUntil(self.registration.showNotification(payload.title || "Demandas", {
     body: payload.body || "",
     icon: abs("icons/icon-192.png"),
@@ -159,12 +183,25 @@ self.addEventListener("push", function (event) {
 self.addEventListener("notificationclick", function (event) {
   event.notification.close();
   var raw = (event.notification.data && event.notification.data.url) || "./";
-  var target = new URL(raw, self.location).href;
+  var target = scopedNotificationUrl(raw);
+  var scope = (self.registration && self.registration.scope) || new URL("./", self.location).href;
   event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (list) {
     for (var i = 0; i < list.length; i++) {
-      if (list[i].url.indexOf(self.location.origin) !== 0) continue;
-      if ("navigate" in list[i]) list[i].navigate(target);
-      return list[i].focus();
+      if (list[i].url.indexOf(scope) !== 0) continue;
+      var client = list[i];
+      client.postMessage({ type: "notification-open", url: target });
+      var pending = client.focus();
+      if (typeof client.navigate === "function") {
+        pending = Promise.resolve(pending).then(function () {
+          return client.navigate(target);
+        }).then(function (navigated) {
+          if (navigated && navigated.focus) return navigated.focus();
+          return client.focus();
+        }).catch(function () {
+          return client.focus();
+        });
+      }
+      return pending;
     }
     if (self.clients.openWindow) return self.clients.openWindow(target);
     return undefined;
