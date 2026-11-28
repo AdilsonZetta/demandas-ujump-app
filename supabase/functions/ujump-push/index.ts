@@ -1,13 +1,16 @@
 // Web Push for Demandas UJUMP. Deploy with verify_jwt disabled.
 // Secrets: VAPID_PRIVATE_KEY, VAPID_SUBJECT, PUSH_SEND_SECRET.
+// Each one is read from the function environment first. If it is not set there,
+// it is read from the private table public.push_config (key, value), which has RLS on and
+// no policies, so only the service role can read it.
 // VAPID_PUBLIC_KEY is optional; it defaults to the key published in config.js.
 
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 
-const PUBLIC_KEY =
-  Deno.env.get("VAPID_PUBLIC_KEY") ||
+const DEFAULT_PUBLIC_KEY =
   "BKaUNrBNcqDtie6KpOn2E4EzanrSNWvmFY2XuNMAAV_iAWJ2Tdx24jH8o68zw8vlg_HwBT2ulDgvC-eDYyDkjN8";
+const CONFIG_KEYS = ["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT", "PUSH_SEND_SECRET"];
 
 const PAGES_ORIGIN = "https://adilsonzetta.github.io";
 const testHits = new Map<string, number>();
@@ -42,15 +45,31 @@ function client() {
   return createClient(url, key, { auth: { persistSession: false } });
 }
 
+let settings: Record<string, string> = {};
+let settingsLoadedAt = 0;
+
+async function loadSettings(db: ReturnType<typeof client>) {
+  if (Date.now() - settingsLoadedAt < 60_000) return;
+  const next: Record<string, string> = {};
+  const { data } = await db.from("push_config").select("key,value").in("key", CONFIG_KEYS);
+  for (const row of (data || []) as { key: string; value: string }[]) next[row.key] = row.value;
+  for (const key of CONFIG_KEYS) {
+    const fromEnv = Deno.env.get(key);
+    if (fromEnv) next[key] = fromEnv;
+  }
+  settings = next;
+  settingsLoadedAt = Date.now();
+}
+
 function vapidReady(): boolean {
-  return Boolean(Deno.env.get("VAPID_PRIVATE_KEY") && Deno.env.get("VAPID_SUBJECT"));
+  return Boolean(settings.VAPID_PRIVATE_KEY && settings.VAPID_SUBJECT);
 }
 
 function configureVapid() {
   webpush.setVapidDetails(
-    Deno.env.get("VAPID_SUBJECT") || "mailto:grupozettaoficial@gmail.com",
-    PUBLIC_KEY,
-    Deno.env.get("VAPID_PRIVATE_KEY") || "",
+    settings.VAPID_SUBJECT || "mailto:grupozettaoficial@gmail.com",
+    settings.VAPID_PUBLIC_KEY || DEFAULT_PUBLIC_KEY,
+    settings.VAPID_PRIVATE_KEY || "",
   );
 }
 
@@ -84,6 +103,7 @@ Deno.serve(async (request) => {
 
   const action = String(body.action || "");
   const db = client();
+  await loadSettings(db);
 
   if (action === "subscribe") {
     const subscription = body.subscription as { endpoint?: string; keys?: { p256dh?: string; auth?: string } } | undefined;
@@ -133,7 +153,7 @@ Deno.serve(async (request) => {
   }
 
   if (action === "send") {
-    const secret = Deno.env.get("PUSH_SEND_SECRET") || "";
+    const secret = settings.PUSH_SEND_SECRET || "";
     if (!secret || request.headers.get("x-push-secret") !== secret) {
       return json(origin, { ok: false, error: "Não autorizado" }, 401);
     }

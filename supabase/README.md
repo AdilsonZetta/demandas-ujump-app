@@ -47,3 +47,7 @@ Rode `instalarGatilhos` uma vez. Ela cria o gatilho de 10 minutos para `verifica
 - `unsubscribe` remove pelo endpoint
 - `test` manda um aviso só para aquele endpoint, no máximo um por minuto
 - `send` exige o cabeçalho `x-push-secret` e avisa todo mundo. Inscrições 404 ou 410 são apagadas
+
+## Alternativa: segredos em tabela
+
+Se não der para definir os segredos da função, rode também `supabase/migrations/20261128121000_push_config.sql` e insira as quatro chaves (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `PUSH_SEND_SECRET`) em `public.push_config` direto no SQL Editor. A função lê primeiro o ambiente e depois essa tabela. A tabela tem RLS ligado e sem políticas, e os valores nunca vão para o repositório.
