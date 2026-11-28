@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v16";
+  var SHELL_VERSION = "ujump-shell-v17";
   var logic = window.UjumpLogic;
 
   var state = {
@@ -625,7 +625,7 @@
     els.resultMeta.textContent = entries.length === 1 ? "1 registro" : entries.length + " registros";
     els.list.replaceChildren();
     var pills = el("div", "act-pills");
-    [["", "Todas"], ["complete", "Conclusões"], ["payment", "Pagamentos"], ["reject", "Recusas"], ["approve", "Aprovações"], ["login", "Entradas"]].forEach(function (pair) {
+    [["", "Todas"], ["complete", "Conclusões"], ["not_done", "Não feitas"], ["payment", "Pagamentos"], ["reject", "Recusas"], ["approve", "Aprovações"], ["login", "Entradas"]].forEach(function (pair) {
       var button = document.createElement("button");
       button.type = "button";
       button.className = state.activity === pair[0] ? "is-on" : "";
@@ -684,6 +684,7 @@
     if (entry.action === "approve") return who + " aprovou" + id;
     if (entry.action === "reject") return who + " recusou" + id;
     if (entry.action === "complete") return who + " concluiu" + id;
+    if (entry.action === "not_done") return who + " não realizou" + id;
     if (entry.action === "payment") return who + " registrou" + id;
     if (entry.action === "payment_void") return who + " estornou" + id;
     return who + " · " + (entry.action || "ação");
@@ -696,7 +697,7 @@
 
   function activityTone(action) {
     if (action === "payment" || action === "complete" || action === "approve") return "good";
-    if (action === "reject" || action === "payment_void") return "bad";
+    if (action === "reject" || action === "payment_void" || action === "not_done") return "bad";
     return "";
   }
 
@@ -705,6 +706,7 @@
     if (entry.action === "complete") return "Concluída";
     if (entry.action === "reject") return "Recusada";
     if (entry.action === "payment_void") return "Estorno";
+    if (entry.action === "not_done") return "Não realizada";
     if (entry.action === "approve") return "Aprovada";
     if (entry.action === "login") return entry.detail || "";
     return "";
@@ -1137,7 +1139,8 @@
   function isSheetOpen() {
     var sheet = $("sheet");
     var ze = $("ze-sheet");
-    return !!((sheet && !sheet.hidden) || (ze && !ze.hidden));
+    var done = $("done-sheet");
+    return !!((sheet && !sheet.hidden) || (ze && !ze.hidden) || (done && !done.hidden));
   }
 
   function paintUpdating(show) {
@@ -1369,6 +1372,8 @@
       params.set("comment", payload.comment || "");
       if (payload.amount != null) params.set("amount", String(payload.amount));
       if (payload.date) params.set("date", payload.date);
+      if (payload.done != null) params.set("done", payload.done ? "true" : "false");
+      if (payload.obs) params.set("obs", payload.obs);
       params.set("callback", cb);
       var script = document.createElement("script");
       var timer = setTimeout(function () {
@@ -1633,10 +1638,94 @@
     }
   }
 
+  function markNotDone(item) {
+    item.notDone = true;
+    item.closed = false;
+    item.status = "Não realizada";
+  }
+
+  function openDoneSheet(request) {
+    return new Promise(function (resolve, reject) {
+      var sheet = $("done-sheet");
+      var yes = $("done-yes");
+      var no = $("done-no");
+      var obs = $("done-obs");
+      $("done-title").textContent = "Concluir " + (request.id || "");
+      $("done-demand").textContent = request.title || "";
+      obs.value = "";
+      yes.disabled = false;
+      no.disabled = false;
+      yes.textContent = "Foi feita";
+      no.textContent = "Não foi feita";
+      sheet.hidden = false;
+      var settled = false;
+      function finish(value) {
+        if (settled) return;
+        settled = true;
+        sheet.hidden = true;
+        yes.onclick = null;
+        no.onclick = null;
+        $("done-backdrop").onclick = null;
+        $("done-cancel").onclick = null;
+        if (value) resolve(value);
+        else reject(new Error("cancelado"));
+      }
+      function choose(done) {
+        yes.disabled = true;
+        no.disabled = true;
+        if (done) yes.textContent = "Salvando…";
+        else no.textContent = "Salvando…";
+        finish({ done: done, obs: obs.value.trim() });
+      }
+      yes.onclick = function () { choose(true); };
+      no.onclick = function () { choose(false); };
+      $("done-backdrop").onclick = function () { finish(null); };
+      $("done-cancel").onclick = function () { finish(null); };
+    });
+  }
+
+  async function confirmDone(request) {
+    var form;
+    try {
+      form = await openDoneSheet(request);
+    } catch (error) {
+      return;
+    }
+    state.savingId = request.id;
+    try {
+      var result = await callApproval({
+        action: "complete",
+        id: request.id,
+        pin: storedPin(),
+        name: storedName(),
+        comment: form.obs,
+        obs: form.obs,
+        done: form.done,
+      });
+      if (result && result.code === "pin") throw new Error("PIN incorreto. Entre de novo.");
+      if (!result || result.ok === false) throw new Error((result && result.error) || "Não foi possível salvar.");
+      if (form.done) markCompleted(request);
+      else markNotDone(request);
+      showToast(form.done ? request.id + " concluída." : request.id + " marcada como não realizada.", "ok");
+      state.savingId = "";
+      maybeApplyUpdate();
+      render();
+      await requestRefresh({ quiet: true });
+    } catch (error) {
+      state.savingId = "";
+      showToast(error && error.message ? error.message : "Não foi possível salvar.", "err");
+      maybeApplyUpdate();
+      render();
+    }
+  }
+
   async function decide(action, request) {
     if (!approvalsEnabled() || state.savingId) return;
-    if (action === "approve" || action === "complete") {
+    if (action === "approve") {
       return confirmBySwipe(action, request);
+    }
+    if (action === "complete") {
+      return confirmDone(request);
     }
     var form;
     try {
@@ -2171,6 +2260,7 @@
     var body = el("div", "card-main");
     body.appendChild(el("p", "field-label", "Situação"));
     body.appendChild(el("p", "title", item.status));
+    if (item.notDone) body.appendChild(el("p", "badge badge-rejected", "Não realizada"));
     body.appendChild(el("p", "field-label", "Prazo"));
     body.appendChild(renderDue(item.due, item.closed));
     if (item.registered) {
@@ -2222,7 +2312,8 @@
       if (entry.id !== item.id) return;
       events.push({ when: entry.date, text: "Em Realizadas" + (entry.note ? ". " + entry.note : "") });
     });
-    if (item.closed) events.push({ when: item.due && item.due.label, text: "Marcada como concluída" });
+    if (item.notDone) events.push({ when: item.due && item.due.label, text: "Marcada como não realizada" });
+    else if (item.closed) events.push({ when: item.due && item.due.label, text: "Marcada como concluída" });
     return events;
   }
 
