@@ -22,15 +22,27 @@
   <script>
     try {
       if (!JSON.parse(localStorage.getItem("ujump-session") || "null")) {
-        document.documentElement.classList.add("needs-login");
-      }
-    } catch (e) {
       document.documentElement.classList.add("needs-login");
     }
+  } catch (e) {
+    document.documentElement.classList.add("needs-login");
+  }
+  try {
+    var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!reduceMotion && sessionStorage.getItem("ujump-splash") !== "1") {
+      document.documentElement.classList.add("show-splash");
+    }
+  } catch (err) { /* sem splash */ }
   </script>
 </head>
 <body>
   <div class="app">
+    <div id="splash" class="splash">
+      <div class="splash-stack">
+        <div class="splash-mark" aria-hidden="true">U</div>
+        <p class="splash-word">Demandas</p>
+      </div>
+    </div>
     <header class="topbar">
       <div class="progress" id="progress">
         <div class="progress-meta">
@@ -99,6 +111,9 @@
       <button type="button" role="tab" data-filter="financeiro" aria-selected="false" tabindex="-1" aria-label="Financeiro">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.25"/><path d="M6 9.5h.01M18 14.5h.01"/></svg>
       </button>
+      <button type="button" role="tab" data-filter="atividade" aria-selected="false" tabindex="-1" aria-label="Atividade">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M5 6h14M5 12h9M5 18h12"/><circle cx="18" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg>
+      </button>
       <button type="button" role="tab" data-filter="resumo" aria-selected="false" tabindex="-1" aria-label="Resumo">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="3"/><path d="M5 19c1.2-3 3.4-4.5 7-4.5S17.8 16 19 19"/></svg>
       </button>
@@ -131,6 +146,53 @@
           <button type="submit" id="sheet-ok" class="btn-approve">Confirmar</button>
         </div>
       </form>
+    </div>
+
+    <div id="swipe-layer" class="swipe-layer" hidden>
+      <button type="button" class="swipe-close" id="swipe-close">Fechar</button>
+      <p class="field-label" id="swipe-id"></p>
+      <h2 id="swipe-heading"></h2>
+      <div class="swipe-pill" id="swipe-pill">
+        <span id="swipe-label">Deslize para concluir</span>
+        <div class="swipe-knob" id="swipe-knob" role="slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Deslize para confirmar" tabindex="0">
+          <svg class="swipe-arrow" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          <svg class="swipe-check" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 12 4 4 8-8"/></svg>
+        </div>
+      </div>
+      <button type="button" class="swipe-fallback" id="swipe-fallback">Confirmar</button>
+      <article id="receipt" class="receipt" hidden>
+        <p class="field-label">Registrado</p>
+        <h2 id="receipt-id"></h2>
+        <p id="receipt-line"></p>
+        <p id="receipt-meta"></p>
+        <button type="button" id="receipt-ok" class="btn-approve">Pronto</button>
+      </article>
+    </div>
+
+    <div id="pay-modal" class="pay-modal" hidden>
+      <div class="pay-top">
+        <button type="button" id="pay-close" class="swipe-close">Fechar</button>
+        <p class="field-label">Valor pago</p>
+        <p id="pay-amount" class="pay-amount">R$ 0,00</p>
+        <div class="pay-pills">
+          <button type="button" data-cents="3000">R$ 30</button>
+          <button type="button" data-cents="6000">R$ 60</button>
+          <button type="button" data-cents="9000">R$ 90</button>
+          <button type="button" id="pay-balance">Saldo total</button>
+        </div>
+        <label class="pay-note">Observação
+          <input id="pay-note" maxlength="2000" placeholder="Opcional" autocomplete="off">
+        </label>
+      </div>
+      <div class="pay-pad" id="pay-pad"></div>
+      <div class="swipe-pill" id="pay-pill">
+        <span>Deslize para registrar</span>
+        <div class="swipe-knob" id="pay-knob" role="slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Deslize para registrar" tabindex="0">
+          <svg class="swipe-arrow" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          <svg class="swipe-check" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 12 4 4 8-8"/></svg>
+        </div>
+      </div>
+      <button type="button" class="swipe-fallback" id="pay-fallback">Confirmar pagamento</button>
     </div>
 
     <div id="ze-sheet" class="sheet" hidden>

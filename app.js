@@ -28,6 +28,7 @@
     pushHint: "",
     pushEndpoint: "",
     urgency: "",
+    activity: "",
     view: "",
     detailId: "",
     session: null,
@@ -173,6 +174,8 @@
       doneLog: model.doneLog || [],
       payments: model.payments || [],
       paymentsReady: !!model.paymentsReady,
+      log: model.log || [],
+      logReady: !!model.logReady,
       creditRate: model.creditRate != null ? model.creditRate : (model.summary && model.summary.creditRate != null ? model.summary.creditRate : null),
       updated: model.updated || (model.summary && model.summary.updated) || "",
       savedAt: model.savedAt || null,
@@ -252,7 +255,20 @@
     } catch (e) {
       paymentTable = null;
     }
-    return withPayments(withDoneLog(withRequests(buildModel(summaryTable, demandTable), requestTable), doneTable), paymentTable);
+    var logTable = null;
+    try {
+      logTable = await loadSheet("Log");
+    } catch (e) {
+      logTable = null;
+    }
+    return withLog(withPayments(withDoneLog(withRequests(buildModel(summaryTable, demandTable), requestTable), doneTable), paymentTable), logTable);
+  }
+
+  function withLog(model, table) {
+    var parsed = table ? logic.parseLog(table) : { items: [], headerFound: false };
+    model.log = parsed.headerFound ? parsed.items : [];
+    model.logReady = parsed.headerFound;
+    return model;
   }
 
   function canPing() {
@@ -283,6 +299,7 @@
       requests: model.requests || [],
       done: model.doneLog || [],
       payments: model.payments || [],
+      log: model.log || [],
       summary: model.summary || {},
       creditRate: model.creditRate,
       offline: !!state.offline,
@@ -596,6 +613,119 @@
     els.live.textContent = "Saldo " + money(books.balance) + ". " + books.missing.length + " sem crédito definido.";
   }
 
+  function renderAtividade() {
+    els.searchWrap.hidden = true;
+    els.hint.hidden = true;
+    els.resultMeta.hidden = false;
+    var entries = (state.model.log || []).slice();
+    if (state.activity && state.activity !== "todas") {
+      entries = entries.filter(function (entry) { return entry.action === state.activity; });
+    }
+    els.resultMeta.textContent = entries.length === 1 ? "1 registro" : entries.length + " registros";
+    els.list.replaceChildren();
+    var pills = el("div", "act-pills");
+    [["", "Todas"], ["complete", "Conclusões"], ["payment", "Pagamentos"], ["reject", "Recusas"], ["approve", "Aprovações"], ["login", "Entradas"]].forEach(function (pair) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = state.activity === pair[0] ? "is-on" : "";
+      button.textContent = pair[1];
+      button.addEventListener("click", function () {
+        state.activity = pair[0];
+        renderAtividade();
+      });
+      pills.appendChild(button);
+    });
+    els.list.appendChild(pills);
+    if (!entries.length) {
+      els.list.appendChild(emptyState("Nenhuma atividade ainda.", "As ações aparecem aqui quando o script registrar o log."));
+      return;
+    }
+    var today = logic.saoPauloToday();
+    function ymd(date) {
+      return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+    }
+    var yesterday = new Date(today.getTime());
+    yesterday.setDate(yesterday.getDate() - 1);
+    var group = "";
+    entries.forEach(function (entry) {
+      var day = String(entry.at || "").slice(0, 10);
+      var label = day === ymd(today) ? "Hoje" : day === ymd(yesterday) ? "Ontem" : (day.length >= 10 ? day.slice(8, 10) + "/" + day.slice(5, 7) : "Sem data");
+      if (label !== group) {
+        group = label;
+        els.list.appendChild(el("h2", "group-label", label));
+      }
+      var row = document.createElement("button");
+      row.type = "button";
+      row.className = "act-row";
+      var mark = el("span", "act-mark", initials(entry.user));
+      var copy = el("div", "act-copy");
+      copy.appendChild(el("strong", "", activityTitle(entry)));
+      copy.appendChild(el("span", "", activityTime(entry.at)));
+      var side = el("span", "act-side " + activityTone(entry.action), activitySide(entry));
+      row.appendChild(mark);
+      row.appendChild(copy);
+      row.appendChild(side);
+      row.addEventListener("click", function () { openActivity(entry); });
+      els.list.appendChild(row);
+    });
+  }
+
+  function initials(name) {
+    var parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return "·";
+    return (parts[0].charAt(0) + (parts[1] ? parts[1].charAt(0) : "")).toUpperCase();
+  }
+
+  function activityTitle(entry) {
+    var who = entry.user || "Alguém";
+    var id = entry.id ? " " + entry.id : "";
+    if (entry.action === "login") return who + " entrou";
+    if (entry.action === "approve") return who + " aprovou" + id;
+    if (entry.action === "reject") return who + " recusou" + id;
+    if (entry.action === "complete") return who + " concluiu" + id;
+    if (entry.action === "payment") return who + " registrou" + id;
+    if (entry.action === "payment_void") return who + " estornou" + id;
+    return who + " · " + (entry.action || "ação");
+  }
+
+  function activityTime(value) {
+    var match = /T(\d{2}:\d{2})/.exec(String(value || ""));
+    return match ? match[1] : String(value || "").slice(11, 16);
+  }
+
+  function activityTone(action) {
+    if (action === "payment" || action === "complete" || action === "approve") return "good";
+    if (action === "reject" || action === "payment_void") return "bad";
+    return "";
+  }
+
+  function activitySide(entry) {
+    if (entry.amount) return logic.formatBRL(entry.amount);
+    if (entry.action === "complete") return "Concluída";
+    if (entry.action === "reject") return "Recusada";
+    if (entry.action === "payment_void") return "Estorno";
+    if (entry.action === "approve") return "Aprovada";
+    if (entry.action === "login") return entry.detail || "";
+    return "";
+  }
+
+  function openActivity(entry) {
+    var id = entry.id || "";
+    if (/^P-/i.test(id)) {
+      state.filter = entry.action === "complete" ? "concluidas" : "ativas";
+      openDetail(id);
+      return;
+    }
+    if (/^S-/i.test(id)) {
+      selectFilter("aprovar");
+      return;
+    }
+    if (/^PG-/i.test(id)) {
+      selectFilter("financeiro");
+      return;
+    }
+  }
+
   function startPayment() {
     if (!approvalsEnabled()) {
       showToast("O Apps Script ainda não foi ligado", "err");
@@ -611,9 +741,7 @@
       showToast("Só um aprovador registra pagamentos", "err");
       return;
     }
-    openMoneySheet("payment").then(function (form) {
-      return saveMoney("payment", form);
-    }).catch(function () { /* cancelado */ });
+    openPayModal();
   }
 
   function startVoid(item) {
@@ -647,14 +775,16 @@
         return;
       }
       if (!result || result.ok === false) throw new Error((result && result.error) || "Não foi possível salvar.");
-      showToast(action === "payment_void" ? (item.id + " estornado") : ("Pagamento registrado: " + logic.formatBRL(form.amount)), "ok");
+      if (action !== "payment") showToast(item.id + " estornado", "ok");
       state.savingId = "";
       maybeApplyUpdate();
       await requestRefresh({ quiet: true });
+      return true;
     } catch (error) {
       state.savingId = "";
       maybeApplyUpdate();
       showToast(error && error.message ? error.message : "Não foi possível salvar.", "err");
+      return false;
     }
   }
 
@@ -1247,8 +1377,244 @@
     });
   }
 
+  function resetKnob(knob) {
+    knob.style.transition = "transform 180ms ease";
+    knob.style.transform = "translateX(0)";
+    knob.dataset.x = "0";
+    knob.setAttribute("aria-valuenow", "0");
+    setTimeout(function () { knob.style.transition = ""; }, 200);
+  }
+
+  function bindSwipe(pill, knob) {
+    if (knob.dataset.bound) return;
+    knob.dataset.bound = "1";
+    var dragging = false;
+    var startX = 0;
+    var origin = 0;
+    function maxTravel() {
+      return Math.max(1, pill.clientWidth - knob.offsetWidth - 12);
+    }
+    function setX(x) {
+      var max = maxTravel();
+      var next = Math.max(0, Math.min(max, x));
+      knob.style.transform = "translateX(" + next + "px)";
+      knob.dataset.x = String(next);
+      knob.setAttribute("aria-valuenow", String(Math.round(next / max * 100)));
+    }
+    knob.addEventListener("pointerdown", function (event) {
+      if (pill.classList.contains("is-done")) return;
+      dragging = true;
+      startX = event.clientX;
+      origin = Number(knob.dataset.x || 0);
+      if (knob.setPointerCapture) knob.setPointerCapture(event.pointerId);
+    });
+    knob.addEventListener("pointermove", function (event) {
+      if (!dragging) return;
+      setX(origin + event.clientX - startX);
+    });
+    function finish() {
+      if (!dragging) return;
+      dragging = false;
+      var max = maxTravel();
+      var x = Number(knob.dataset.x || 0);
+      if (x / max >= 0.85) {
+        if (navigator.vibrate) navigator.vibrate(18);
+        pill.classList.add("is-done");
+        if (knob.onSwipe) knob.onSwipe();
+      } else {
+        resetKnob(knob);
+      }
+    }
+    knob.addEventListener("pointerup", finish);
+    knob.addEventListener("pointercancel", finish);
+  }
+
+  function openSwipe(options) {
+    return new Promise(function (resolve, reject) {
+      var layer = $("swipe-layer");
+      var pill = $("swipe-pill");
+      var knob = $("swipe-knob");
+      pill.classList.remove("is-done");
+      resetKnob(knob);
+      $("receipt").hidden = true;
+      $("swipe-id").textContent = options.id || "";
+      $("swipe-heading").textContent = options.title || "";
+      $("swipe-label").textContent = options.label;
+      layer.hidden = false;
+      var settled = false;
+      function done(ok) {
+        if (settled) return;
+        settled = true;
+        if (ok) resolve();
+        else {
+          layer.hidden = true;
+          reject(new Error("cancelado"));
+        }
+      }
+      bindSwipe(pill, knob);
+      knob.onSwipe = function () { done(true); };
+      $("swipe-fallback").onclick = function () {
+        if (navigator.vibrate) navigator.vibrate(12);
+        pill.classList.add("is-done");
+        done(true);
+      };
+      $("swipe-close").onclick = function () { done(false); };
+    });
+  }
+
+  function showReceipt(info) {
+    return new Promise(function (resolve) {
+      var receipt = $("receipt");
+      $("receipt-id").textContent = info.id || "";
+      $("receipt-line").textContent = info.line || "";
+      $("receipt-meta").textContent = [info.who, info.when].filter(Boolean).join(" · ");
+      receipt.hidden = false;
+      $("receipt-ok").onclick = function () {
+        $("swipe-layer").hidden = true;
+        $("pay-modal").hidden = true;
+        receipt.hidden = true;
+        resolve();
+      };
+    });
+  }
+
+  function payCents() {
+    return Number($("pay-amount").dataset.cents || 0);
+  }
+
+  function setPayCents(cents) {
+    var next = Math.max(0, Math.min(99999999, cents));
+    $("pay-amount").dataset.cents = String(next);
+    $("pay-amount").textContent = logic.formatBRL(next / 100);
+  }
+
+  function openPayModal() {
+    var modal = $("pay-modal");
+    var pill = $("pay-pill");
+    var knob = $("pay-knob");
+    pill.classList.remove("is-done");
+    resetKnob(knob);
+    setPayCents(0);
+    $("pay-note").value = "";
+    modal.hidden = false;
+    var pad = $("pay-pad");
+    if (!pad.childElementCount) {
+      ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del"].forEach(function (key) {
+        var button = document.createElement("button");
+        button.type = "button";
+        if (!key) {
+          button.tabIndex = -1;
+          button.setAttribute("aria-hidden", "true");
+        } else if (key === "del") {
+          button.setAttribute("aria-label", "Apagar");
+          button.textContent = "⌫";
+          button.addEventListener("click", function () {
+            setPayCents(Math.floor(payCents() / 10));
+          });
+        } else {
+          button.textContent = key;
+          button.addEventListener("click", function () {
+            var digits = String(payCents()) + key;
+            setPayCents(Number(digits.slice(0, 8)));
+          });
+        }
+        pad.appendChild(button);
+      });
+    }
+  }
+
+  async function confirmPay() {
+    if (state.payLock) return;
+    state.payLock = true;
+    var cents = payCents();
+      if (!cents) {
+      showToast("Informe o valor pago", "err");
+      $("pay-pill").classList.remove("is-done");
+      resetKnob($("pay-knob"));
+      state.payLock = false;
+      return;
+    }
+    var amount = cents / 100;
+    try {
+      var saved = await saveMoney("payment", {
+        pin: storedPin(),
+        name: storedName(),
+        comment: $("pay-note").value.trim(),
+        amount: amount,
+        date: brToday(),
+      });
+      if (!saved) {
+        $("pay-pill").classList.remove("is-done");
+        resetKnob($("pay-knob"));
+        state.payLock = false;
+        return;
+      }
+      $("pay-modal").hidden = true;
+      $("swipe-layer").hidden = false;
+      $("swipe-pill").classList.add("is-done");
+      $("swipe-id").textContent = "Pagamento";
+      $("swipe-heading").textContent = logic.formatBRL(amount);
+      $("swipe-label").textContent = "";
+      await showReceipt({
+        id: logic.formatBRL(amount),
+        line: $("pay-note").value.trim() || "Pagamento registrado",
+        who: storedName(),
+        when: brToday(),
+      });
+      state.payLock = false;
+    } catch (error) {
+      $("pay-pill").classList.remove("is-done");
+      resetKnob($("pay-knob"));
+      state.payLock = false;
+    }
+  }
+
+  async function confirmBySwipe(action, request) {
+    try {
+      await openSwipe({
+        label: action === "complete" ? "Deslize para concluir" : "Deslize para aprovar",
+        title: request.title || request.id,
+        id: request.id,
+      });
+    } catch (error) {
+      return;
+    }
+    state.savingId = request.id;
+    try {
+      var result = await callApproval({
+        action: action,
+        id: request.id,
+        pin: storedPin(),
+        name: storedName(),
+        comment: "",
+      });
+      if (result && result.code === "pin") throw new Error("PIN incorreto. Entre de novo.");
+      if (!result || result.ok === false) throw new Error((result && result.error) || "Não foi possível salvar.");
+      if (action === "complete") markCompleted(request);
+      await showReceipt({
+        id: request.id,
+        line: request.title || (result.itemId ? "Virou " + result.itemId : ""),
+        who: storedName(),
+        when: brToday(),
+      });
+      state.savingId = "";
+      maybeApplyUpdate();
+      render();
+      await requestRefresh({ quiet: true });
+    } catch (error) {
+      state.savingId = "";
+      $("swipe-pill").classList.remove("is-done");
+      resetKnob($("swipe-knob"));
+      showToast(error && error.message ? error.message : "Não foi possível salvar.", "err");
+      maybeApplyUpdate();
+    }
+  }
+
   async function decide(action, request) {
     if (!approvalsEnabled() || state.savingId) return;
+    if (action === "approve" || action === "complete") {
+      return confirmBySwipe(action, request);
+    }
     var form;
     try {
       form = await openDecisionSheet(action, request);
@@ -1486,6 +1852,10 @@
     }
     if (state.filter === "financeiro") {
       renderFinanceiro();
+      return;
+    }
+    if (state.filter === "atividade") {
+      renderAtividade();
       return;
     }
     if (state.filter === "aprovar") {
@@ -1857,6 +2227,7 @@
       aprovar: "Aprovação",
       concluidas: "Concluídas",
       financeiro: "Financeiro",
+      atividade: "Atividade",
       resumo: "Resumo",
     };
     var subs = {
@@ -1864,6 +2235,7 @@
       aprovar: "Pedidos que ainda precisam de uma decisão",
       concluidas: "Demandas já encerradas",
       financeiro: "Créditos e pagamentos",
+      atividade: "O que cada pessoa fez",
       resumo: "",
     };
     els.title.textContent = titles[state.filter] || "Ativas";
@@ -1909,7 +2281,7 @@
     var params = new URLSearchParams(query.replace(/^\?/, ""));
     var tab = params.get("tab");
     var id = params.get("id") || "";
-    var tabs = ["ativas", "aprovar", "concluidas", "financeiro", "resumo"];
+    var tabs = ["ativas", "aprovar", "concluidas", "financeiro", "atividade", "resumo"];
     if (tabs.indexOf(tab) !== -1) state.filter = tab;
     state.view = "";
     state.detailId = "";
@@ -2236,6 +2608,23 @@
 
   function bind() {
     els.refresh.addEventListener("click", function () { requestRefresh(); });
+    bindSwipe($("pay-pill"), $("pay-knob"));
+    $("pay-knob").onSwipe = confirmPay;
+    $("pay-fallback").addEventListener("click", function () {
+      $("pay-pill").classList.add("is-done");
+      confirmPay();
+    });
+    $("pay-close").addEventListener("click", function () { $("pay-modal").hidden = true; });
+    document.querySelectorAll("#pay-modal .pay-pills [data-cents]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        setPayCents(Number(button.getAttribute("data-cents")));
+      });
+    });
+    $("pay-balance").addEventListener("click", function () {
+      var rate = state.model && state.model.creditRate != null ? state.model.creditRate : logic.CREDIT_BRL;
+      var books = logic.finance((state.model && state.model.doneLog) || [], (state.model && state.model.payments) || [], rate);
+      setPayCents(Math.max(0, Math.round(books.balance * 100)));
+    });
     $("ze-open").addEventListener("click", openZe);
     $("ze-backdrop").addEventListener("click", closeZe);
     $("ze-form").addEventListener("submit", function (event) {
@@ -2312,8 +2701,38 @@
     }
   }
 
+  function beginSplash() {
+    var splash = $("splash");
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var seen = false;
+    try { seen = sessionStorage.getItem("ujump-splash") === "1"; } catch (e) { seen = true; }
+    if (!splash || reduce || seen) {
+      document.documentElement.classList.remove("show-splash");
+      if (splash) splash.hidden = true;
+      try { sessionStorage.setItem("ujump-splash", "1"); } catch (err) { /* ignore */ }
+      return;
+    }
+    try { sessionStorage.setItem("ujump-splash", "1"); } catch (err) { /* ignore */ }
+    document.documentElement.classList.add("show-splash");
+    splash.hidden = false;
+    var done = false;
+    function finish() {
+      if (done) return;
+      done = true;
+      splash.classList.add("is-leaving");
+      setTimeout(function () {
+        splash.hidden = true;
+        splash.classList.remove("is-leaving");
+        document.documentElement.classList.remove("show-splash");
+      }, 460);
+    }
+    splash.addEventListener("pointerdown", finish, { once: true });
+    setTimeout(finish, 1500);
+  }
+
   async function start() {
     state.session = readSession();
+    beginSplash();
     els = {
       refresh: $("refresh"),
       updated: $("updated"),
