@@ -118,7 +118,13 @@
     return found;
   }
 
+  function isNotDone(status) {
+    var text = fold(status);
+    return text.indexOf("nao realiz") !== -1 || text.indexOf("nao feita") !== -1;
+  }
+
   function isClosed(status) {
+    if (isNotDone(status)) return false;
     var text = fold(status);
     if (!text) return false;
     if (text.indexOf("parcial") !== -1) return false;
@@ -262,6 +268,7 @@
         next: nextCol >= 0 ? String(row[nextCol] || "").trim() : "",
         registered: registeredCol >= 0 ? String(row[registeredCol] || "").trim() : "",
         closed: isClosed(status),
+        notDone: isNotDone(status),
         order: items.length,
       });
     }
@@ -358,6 +365,7 @@
   function filterItems(items, filter, query) {
     var foldedQuery = fold(query || "");
     var list = items.filter(function (item) {
+      if (item.notDone || isNotDone(item.status)) return false;
       if (filter === "ativas" && item.closed) return false;
       if (filter === "concluidas" && !item.closed) return false;
       return matchesQuery(item, foldedQuery);
@@ -374,8 +382,13 @@
 
   function counts(items) {
     var closed = 0;
-    for (var i = 0; i < items.length; i++) if (items[i].closed) closed += 1;
-    return { active: items.length - closed, closed: closed, all: items.length };
+    var counted = 0;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].notDone || isNotDone(items[i].status)) continue;
+      counted += 1;
+      if (items[i].closed) closed += 1;
+    }
+    return { active: counted - closed, closed: closed, all: counted };
   }
 
   function requestState(status) {
@@ -473,6 +486,7 @@
     return items.map(function (item) {
       var copy = {};
       for (var key in item) copy[key] = item[key];
+      copy.notDone = isNotDone(item.status);
       copy.closed = isClosed(item.status);
       copy.due = dueForItem(item.dueRaw, copy.closed, today);
       return copy;
@@ -720,6 +734,7 @@
     classifyDue: classifyDue,
     dueForItem: dueForItem,
     isClosed: isClosed,
+    isNotDone: isNotDone,
     filterItems: filterItems,
     filterRequests: filterRequests,
     requestCounts: requestCounts,

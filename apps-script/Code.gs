@@ -16,7 +16,10 @@ var STATUS_VOID = "Estornado";
 var CREDIT_BRL = 30;
 var ACTIONS = ["health", "people", "login", "approve", "reject", "complete", "payment", "payment_void"];
 var LOG_SHEET = "Log";
-var SCRIPT_VERSION = "2026-11-28-pin-only";
+var SCRIPT_VERSION = "2026-11-28-nao-feita";
+var NOT_DONE_SHEET = "Não realizadas";
+var NOT_DONE_HEADERS = ["ID", "Demanda", "Data", "Quem", "Observação"];
+var STATUS_NOT_DONE = "Não realizada";
 var LOG_HEADERS = ["Data/hora", "Usuário", "Ação", "ID", "Detalhe", "Valor"];
 var PAYMENT_HEADERS = ["ID", "Data", "Valor", "Lançado por", "Observação", "Status"];
 var USERS_SHEET = "Usuários";
@@ -202,7 +205,25 @@ function complete_(data) {
     if (!tracking) fail_("Não encontrei a aba Acompanhamento.", "sheet");
     var found = findTrackingItem_(tracking, id);
     var name = cleanText_(data.name, 80);
-    var comment = cleanText_(data.comment, 2000);
+    var comment = cleanText_(data.obs || data.comment, 2000);
+    var done = isDoneFlag_(data.done);
+    if (!done) {
+      if (found.statusCol) tracking.getRange(found.row, found.statusCol).setValue(STATUS_NOT_DONE);
+      if (found.dueCol) tracking.getRange(found.row, found.dueCol).setValue(today_()).setNumberFormat("dd/MM/yyyy");
+      appendNotDone_(ss, {
+        id: found.id,
+        title: found.title,
+        name: name,
+        comment: comment,
+      });
+      notify_(
+        "Demanda não realizada",
+        found.id + " · " + (found.title || "") + (name ? " · " + name : ""),
+        "?tab=atividade"
+      );
+      logAction_(name, "not_done", found.id, comment || found.title, "");
+      return { ok: true, id: found.id, status: STATUS_NOT_DONE, done: false };
+    }
     var alreadyDone = fold_(found.status).indexOf("conclu") !== -1;
     if (found.statusCol) tracking.getRange(found.row, found.statusCol).setValue(STATUS_DONE);
     if (found.dueCol) tracking.getRange(found.row, found.dueCol).setValue(today_()).setNumberFormat("dd/MM/yyyy");
@@ -218,15 +239,76 @@ function complete_(data) {
       found.id + " · " + (found.title || "") + (name ? " · " + name : ""),
       "?tab=concluidas&id=" + encodeURIComponent(found.id)
     );
-    logAction_(name, "complete", found.id, found.title, "");
+    logAction_(name, "complete", found.id, comment || found.title, "");
     return {
       ok: true,
       id: found.id,
       status: STATUS_DONE,
       realizadasId: realizadasId,
       already: alreadyDone,
+      done: true,
     };
   });
+}
+
+function isDoneFlag_(value) {
+  if (value == null || value === "") return true;
+  if (value === true || value === 1) return true;
+  if (value === false || value === 0) return false;
+  var text = fold_(value);
+  if (text === "false" || text === "0" || text === "nao" || text === "não") return false;
+  return true;
+}
+
+function setupNaoRealizadas() {
+  ensureNotDoneSheet_();
+  SpreadsheetApp.flush();
+  return "Aba Não realizadas pronta.";
+}
+
+function ensureNotDoneSheet_() {
+  var ss = SpreadsheetApp.getActive();
+  var sheet = ss.getSheetByName(NOT_DONE_SHEET);
+  if (!sheet) sheet = ss.insertSheet(NOT_DONE_SHEET);
+  var header = sheet.getLastColumn() ? fold_(sheet.getRange(1, 1).getDisplayValue()) : "";
+  if (header !== "id") {
+    sheet.getRange(1, 1, 1, NOT_DONE_HEADERS.length).setValues([NOT_DONE_HEADERS]);
+  }
+  sheet.getRange(1, 1, 1, NOT_DONE_HEADERS.length).setBackground("#000000").setFontColor("#ffffff").setFontWeight("bold");
+  sheet.setFrozenRows(1);
+  sheet.setColumnWidth(1, 90);
+  sheet.setColumnWidth(2, 280);
+  sheet.setColumnWidth(3, 120);
+  sheet.setColumnWidth(4, 160);
+  sheet.setColumnWidth(5, 320);
+  return sheet;
+}
+
+function appendNotDone_(ss, item) {
+  var sheet = ensureNotDoneSheet_();
+  var last = sheet.getLastRow();
+  var row = 0;
+  if (last >= 2) {
+    var ids = sheet.getRange(2, 1, last - 1, 1).getDisplayValues();
+    var wanted = String(item.id || "").trim().toUpperCase();
+    for (var i = 0; i < ids.length; i++) {
+      if (String(ids[i][0] || "").trim().toUpperCase() === wanted) {
+        row = i + 2;
+        break;
+      }
+    }
+  }
+  if (!row) {
+    row = Math.max(last, 1) + 1;
+    sheet.getRange(row, 1).setValue(item.id);
+    sheet.getRange(row, 2).setValue(item.title || item.id);
+  }
+  sheet.getRange(row, 3).setValue(today_()).setNumberFormat("dd/MM/yyyy");
+  sheet.getRange(row, 4).setValue(item.name || "");
+  var previous = String(sheet.getRange(row, 5).getDisplayValue() || "").trim();
+  var note = item.comment || "";
+  if (note) sheet.getRange(row, 5).setValue(previous ? previous + "\n" + note : note);
+  return item.id;
 }
 
 function setupLog() {
@@ -456,7 +538,10 @@ function appendRealizadas_(ss, item) {
   var sheet = ss.getSheetByName(DONE_SHEET);
   if (!sheet) fail_("Não encontrei a aba Realizadas.", "sheet");
   var layout = realizadasLayout_(sheet);
-  if (realizadasHasId_(sheet, layout, item.id)) return item.id;
+  if (realizadasHasId_(sheet, layout, item.id)) {
+    appendSheetNote_(sheet, layout.note, findRealizadasRow_(sheet, layout, item.id), item);
+    return item.id;
+  }
   var row = Math.max(sheet.getLastRow(), layout.headerRow) + 1;
   var width = Math.max(layout.note, sheet.getLastColumn(), 10);
   sheet.getRange(row, 1, 1, width).clearFormat().clearDataValidations();
@@ -503,6 +588,28 @@ function realizadasLayout_(sheet) {
     }
   }
   return { headerRow: 3, id: 2, title: 3, explain: 4, level: 5, points: 6, system: 7, date: 8, status: 9, note: 10 };
+}
+
+function findRealizadasRow_(sheet, layout, id) {
+  var last = sheet.getLastRow();
+  if (last <= layout.headerRow) return 0;
+  var values = sheet.getRange(layout.headerRow + 1, layout.id, last - layout.headerRow, 1).getDisplayValues();
+  var wanted = String(id || "").trim().toUpperCase();
+  for (var i = 0; i < values.length; i++) {
+    if (String(values[i][0] || "").trim().toUpperCase() === wanted) return layout.headerRow + 1 + i;
+  }
+  return 0;
+}
+
+function appendSheetNote_(sheet, column, row, item) {
+  if (!row || !column) return;
+  var previous = String(sheet.getRange(row, column).getDisplayValue() || "").trim();
+  var extra = [];
+  if (item.name) extra.push("Concluído por " + item.name + ".");
+  if (item.comment) extra.push(item.comment);
+  if (!extra.length) return;
+  var text = extra.join(" ");
+  sheet.getRange(row, column).setValue(previous ? previous + "\n" + text : text);
 }
 
 function realizadasHasId_(sheet, layout, id) {

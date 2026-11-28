@@ -148,6 +148,22 @@
       </form>
     </div>
 
+    <div id="done-sheet" class="sheet" hidden>
+      <button type="button" class="sheet-backdrop" id="done-backdrop" aria-label="Fechar"></button>
+      <div class="sheet-panel" role="dialog" aria-labelledby="done-title">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <h2 id="done-title">Concluir</h2>
+        <p id="done-demand"></p>
+        <label>Observação
+          <textarea id="done-obs" maxlength="2000" placeholder="Opcional"></textarea>
+        </label>
+        <p class="done-hint">Opcional. Se não foi feita, o motivo ajuda quem acompanha.</p>
+        <button type="button" id="done-yes" class="btn-done">Foi feita</button>
+        <button type="button" id="done-no" class="btn-not-done">Não foi feita</button>
+        <button type="button" id="done-cancel" class="btn-quiet done-cancel">Cancelar</button>
+      </div>
+    </div>
+
     <div id="swipe-layer" class="swipe-layer" hidden>
       <button type="button" class="swipe-close" id="swipe-close">Fechar</button>
       <p class="field-label" id="swipe-id"></p>

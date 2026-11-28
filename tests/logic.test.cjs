@@ -34,6 +34,18 @@ function testClassify() {
   assert.strictEqual(L.isClosed("Concluído"), true);
   assert.strictEqual(L.isClosed("A fazer"), false);
   assert.strictEqual(L.isClosed("Não concluído"), false);
+  assert.strictEqual(L.isNotDone("Não realizada"), true);
+  assert.strictEqual(L.isClosed("Não realizada"), false);
+  const mixed = L.reclassify([
+    { id: "P-1", status: "A fazer", dueRaw: "", title: "Aberta", order: 0 },
+    { id: "P-2", status: "Não realizada", dueRaw: "28/11/2026", title: "Pulada", order: 1 },
+    { id: "P-3", status: "Concluído", dueRaw: "28/11/2026", title: "Feita", order: 2 },
+  ], TODAY);
+  assert.strictEqual(mixed[1].notDone, true);
+  assert.strictEqual(L.counts(mixed).all, 2);
+  assert.strictEqual(L.counts(mixed).closed, 1);
+  assert.strictEqual(L.filterItems(mixed, "ativas", "").length, 1);
+  assert.strictEqual(L.filterItems(mixed, "concluidas", "").length, 1);
   assert.strictEqual(L.isClosed("Em andamento"), false);
   assert.strictEqual(L.cellText({ v: "Date(2026,10,26)", f: "26/11/2026" }), "26/11/2026");
 }
