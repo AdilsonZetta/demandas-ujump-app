@@ -11,7 +11,7 @@ var STATUS_APPROVED = "Aprovada";
 var STATUS_REJECTED = "Recusada";
 var STATUS_DONE = "Concluído";
 var ACTIONS = ["health", "people", "login", "approve", "reject", "complete"];
-var SCRIPT_VERSION = "2026-11-28-login";
+var SCRIPT_VERSION = "2026-11-28-complete-notify";
 var USERS_SHEET = "Usuários";
 var REQUEST_HEADERS = [
   "ID",
@@ -189,9 +189,11 @@ function complete_(data) {
       name: name,
       comment: comment,
     });
-    if (!alreadyDone) {
-      notify_("Demanda concluída", found.id + " · " + (found.title || ""), "/?tab=concluidas&id=" + encodeURIComponent(found.id));
-    }
+    notify_(
+      "Demanda concluída",
+      found.id + " · " + (found.title || "") + (name ? " · " + name : ""),
+      "/?tab=concluidas&id=" + encodeURIComponent(found.id)
+    );
     return {
       ok: true,
       id: found.id,
