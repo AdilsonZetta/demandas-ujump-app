@@ -1957,16 +1957,16 @@
     }
   }
 
-  function loadPeople() {
-    if (state.peopleReady || state.peopleLoading) return;
-    state.peopleLoading = true;
-    callApproval({ action: "people", id: "people", name: "", pin: "", comment: "" }).then(function (result) {
-      state.peopleLoading = false;
-      state.peopleReady = true;
-      state.people = (result && result.ok && result.people) || [];
-      if (!state.loginName && state.people.length === 1) state.loginName = state.people[0].name;
-      if (!state.session) render();
-    });
+  function shakePin(message) {
+    state.loginPin = "";
+    paintPinDots();
+    var dots = document.getElementById("pin-dots");
+    if (dots) {
+      dots.classList.remove("is-shake");
+      void dots.offsetWidth;
+      dots.classList.add("is-shake");
+    }
+    showToast(message, "err");
   }
 
   function renderLogin() {
@@ -1977,36 +1977,9 @@
     els.hint.hidden = true;
     els.resultMeta.hidden = true;
     els.list.replaceChildren();
-    loadPeople();
     var gate = el("section", "gate");
     gate.appendChild(el("h1", "", "Demandas"));
     gate.appendChild(el("p", "sub", "Entre com o seu PIN"));
-    if (state.people && state.people.length) {
-      var names = el("div", "name-row");
-      state.people.forEach(function (person) {
-        var chip = document.createElement("button");
-        chip.type = "button";
-        chip.className = "name-chip" + (state.loginName === person.name ? " is-on" : "");
-        chip.textContent = person.name;
-        chip.addEventListener("click", function () {
-          state.loginName = person.name;
-          render();
-        });
-        names.appendChild(chip);
-      });
-      gate.appendChild(names);
-    } else {
-      var nameLabel = el("label", "gate-name", "Nome");
-      var name = document.createElement("input");
-      name.type = "text";
-      name.autocomplete = "username";
-      name.placeholder = "Seu nome";
-      name.value = state.loginName;
-      name.addEventListener("input", function () { state.loginName = name.value.trim(); });
-      nameLabel.appendChild(name);
-      gate.appendChild(nameLabel);
-      if (!state.peopleReady) gate.appendChild(el("p", "gate-wait", "Carregando nomes"));
-    }
     var dots = el("div", "pin-dots");
     dots.id = "pin-dots";
     gate.appendChild(dots);
@@ -2034,47 +2007,65 @@
   }
 
   function pressPin(key) {
+    if (state.loginBusy) return;
     if (key === "del") state.loginPin = state.loginPin.slice(0, -1);
     else if (key === "ok") {
-      submitLogin(state.loginName, state.loginPin);
+      submitLogin(state.loginPin);
       return;
-    } else if (state.loginPin.length < 8) {
+    } else if (state.loginPin.length < 4) {
       state.loginPin += key;
+      paintPinDots();
+      if (state.loginPin.length === 4) submitLogin(state.loginPin);
+      return;
     }
     paintPinDots();
   }
 
-  async function submitLogin(name, pin) {
+  function loginMessage(result) {
+    var message = (result && result.error) || "PIN incorreto";
+    if (/nome/i.test(message)) return "O script publicado ainda pede o nome. Atualize o Code.gs e publique de novo.";
+    if (result && result.code === "pin") return "PIN incorreto";
+    return message;
+  }
+
+  async function submitLogin(pin) {
     if (state.loginBusy) return;
-    if (!name || !pin) {
-      showToast("Informe nome e PIN", "err");
+    if (!pin) {
+      shakePin("Informe o PIN");
       return;
     }
     state.loginBusy = true;
     try {
-      var result = await callApproval({ action: "login", id: "login", name: name, pin: pin, comment: "" });
-      if (!result || result.ok === false) {
-        state.loginPin = "";
-        paintPinDots();
-        showToast((result && result.error) || "Não entrou", "err");
+      var version = "";
+      try {
+        var health = await callApproval({ action: "health", id: "health", name: "", pin: "", comment: "" });
+        version = (health && health.version) || "";
+      } catch (e) {
+        version = "";
+      }
+      if (version && version.indexOf("pin-only") === -1) {
+        shakePin("O script publicado ainda pede o nome. Atualize o Code.gs e publique de novo.");
         return;
       }
-      state.session = { name: result.name || name, pin: pin, role: result.role || "aprovador" };
+      var result = await callApproval({ action: "login", id: "login", name: "", pin: pin, comment: "" });
+      if (!result || result.ok === false) {
+        shakePin(loginMessage(result));
+        return;
+      }
+      state.session = { name: result.name || "", pin: pin, role: result.role || "aprovador" };
       try { localStorage.setItem("ujump-session", JSON.stringify(state.session)); } catch (e) { /* ignore */ }
       state.loginPin = "";
       state.view = "";
       var pending = state.pendingLink || "";
       state.pendingLink = "";
-    showToast("Olá, " + state.session.name, "ok");
-    document.documentElement.classList.remove("needs-login");
-    if (els.app) els.app.classList.remove("is-locked");
+      showToast("Olá, " + state.session.name, "ok");
+      document.documentElement.classList.remove("needs-login");
+      if (els.app) els.app.classList.remove("is-locked");
       showSkeleton();
       if (pending) openLinkedDemand(pending);
       await requestRefresh();
     } catch (error) {
-      state.loginPin = "";
-      paintPinDots();
-      showToast((error && error.message) || "Não entrou", "err");
+      shakePin((error && error.message) || "Não entrou");
     } finally {
       state.loginBusy = false;
     }

@@ -359,7 +359,14 @@ html.needs-login .ptr { display: none !important; }
   border: 1.5px solid #fff;
   border-radius: 6px;
 }
-.pin-dots i.on { background: #fff; }
+.pin-dots.is-shake { animation: pin-shake 0.42s ease; }
+@keyframes pin-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(8px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(4px); }
+}
 .pad {
   display: grid;
   grid-template-columns: repeat(3, 76px);

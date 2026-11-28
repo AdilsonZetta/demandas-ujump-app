@@ -16,7 +16,7 @@ var STATUS_VOID = "Estornado";
 var CREDIT_BRL = 30;
 var ACTIONS = ["health", "people", "login", "approve", "reject", "complete", "payment", "payment_void"];
 var LOG_SHEET = "Log";
-var SCRIPT_VERSION = "2026-11-28-log";
+var SCRIPT_VERSION = "2026-11-28-pin-only";
 var LOG_HEADERS = ["Data/hora", "Usuário", "Ação", "ID", "Detalhe", "Valor"];
 var PAYMENT_HEADERS = ["ID", "Data", "Valor", "Lançado por", "Observação", "Status"];
 var USERS_SHEET = "Usuários";
@@ -99,7 +99,7 @@ function handle_(data, callback) {
       return respond_({ ok: false, error: "Ação desconhecida.", actions: ACTIONS }, callback);
     }
     if (action === "login") {
-      var signed = actor_(data, ["aprovador", "executor", "leitura"]);
+      var signed = login_(data);
       logAction_(signed.name, "login", "", signed.role, "");
       return respond_({ ok: true, name: signed.name, role: signed.role }, callback);
     }
@@ -920,6 +920,11 @@ function setupUsuarios() {
     Logger.log("PIN Adilson: " + adilson);
     Logger.log("PIN Fred: " + fred);
   }
+  var warning = duplicatePinWarning_(sheet);
+  if (warning) {
+    Logger.log(warning);
+    return "Aba Usuários pronta. " + warning;
+  }
   return "Aba Usuários pronta. Os PINs novos estão na coluna PIN e no registro desta execução.";
 }
 
@@ -939,6 +944,108 @@ function listPeople_() {
     people.push({ name: name, role: fold_(values[i][2]) || "leitura" });
   }
   return people;
+}
+
+function findUsersByPin_(pin) {
+  var sheet = SpreadsheetApp.getActive().getSheetByName(USERS_SHEET);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).getDisplayValues();
+  var wanted = String(pin || "").trim();
+  var found = [];
+  for (var i = 0; i < values.length; i++) {
+    if (String(values[i][1] || "").trim() !== wanted) continue;
+    if (!isActive_(values[i][3])) continue;
+    var name = String(values[i][0] || "").trim();
+    if (!name) continue;
+    found.push({ name: name, role: fold_(values[i][2]) || "leitura" });
+  }
+  return found;
+}
+
+function duplicatePinWarning_(sheet) {
+  var last = sheet.getLastRow();
+  if (last < 2) return "";
+  var values = sheet.getRange(2, 1, last - 1, 4).getDisplayValues();
+  var owners = {};
+  for (var i = 0; i < values.length; i++) {
+    if (!isActive_(values[i][3])) continue;
+    var pin = String(values[i][1] || "").trim();
+    var name = String(values[i][0] || "").trim();
+    if (!pin || !name) continue;
+    if (!owners[pin]) owners[pin] = [];
+    owners[pin].push(name);
+  }
+  var groups = [];
+  for (var key in owners) {
+    if (owners[key].length > 1) groups.push(owners[key].join(" e "));
+  }
+  if (!groups.length) return "";
+  return "Atenção: o mesmo PIN está em mais de uma pessoa ativa (" + groups.join("; ") + "). O login só com PIN recusa esses códigos.";
+}
+
+function readLoginFails_() {
+  var cache = CacheService.getScriptCache();
+  var now = Date.now();
+  var data = { start: now, count: 0 };
+  try {
+    var raw = cache.get("ujump-login-fails");
+    if (raw) data = JSON.parse(raw);
+  } catch (err) {
+    data = { start: now, count: 0 };
+  }
+  if (!data.start || now - Number(data.start) > 5 * 60 * 1000) data = { start: now, count: 0 };
+  return data;
+}
+
+function writeLoginFails_(data) {
+  CacheService.getScriptCache().put("ujump-login-fails", JSON.stringify(data), 300);
+}
+
+function assertLoginAllowed_() {
+  if (readLoginFails_().count >= 10) {
+    fail_("Muitas tentativas. Espere 5 minutos e tente de novo.", "lockout");
+  }
+}
+
+function noteLoginFail_() {
+  var data = readLoginFails_();
+  data.count += 1;
+  writeLoginFails_(data);
+}
+
+function clearLoginFails_() {
+  CacheService.getScriptCache().remove("ujump-login-fails");
+}
+
+function login_(data) {
+  assertLoginAllowed_();
+  var pin = String(data.pin || "").trim();
+  if (!pin) fail_("Informe o PIN.", "pin");
+  var name = cleanText_(data.name, 80);
+  var user = null;
+  if (name) {
+    user = findActiveUser_(name, pin);
+  } else if (usersExist_()) {
+    var matches = findUsersByPin_(pin);
+    if (matches.length > 1) {
+      fail_("Este PIN está em mais de uma pessoa ativa. Cada pessoa precisa de um PIN diferente.", "duplicate-pin");
+    }
+    if (matches.length === 1) user = matches[0];
+  }
+  if (!user && !usersExist_()) {
+    var expected = PropertiesService.getScriptProperties().getProperty("APPROVAL_PIN");
+    if (expected && pin === String(expected)) {
+      user = { name: name || "Operador", role: "aprovador", legacy: true };
+    } else if (!expected) {
+      fail_("O PIN de aprovação ainda não foi configurado nas propriedades do script.", "pin-missing");
+    }
+  }
+  if (!user) {
+    noteLoginFail_();
+    fail_("PIN incorreto.", "pin");
+  }
+  clearLoginFails_();
+  return user;
 }
 
 function findActiveUser_(name, pin) {
