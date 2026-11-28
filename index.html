@@ -72,6 +72,19 @@
     <p id="result-meta" class="result-meta" hidden></p>
     <main id="list" class="list"></main>
 
+    <button id="ze-open" class="ze-button" type="button" hidden aria-label="Falar com o Zé">
+      <span class="ze-bob">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <circle cx="32" cy="34" r="20" fill="#f2f2f7"/>
+          <path d="M20 24c2-6 8-8 12-8s10 2 12 8" fill="none" stroke="#111" stroke-width="2" stroke-linecap="round"/>
+          <ellipse class="ze-eye" cx="26" cy="32" rx="2.2" ry="2.8" fill="#111"/>
+          <ellipse class="ze-eye" cx="38" cy="32" rx="2.2" ry="2.8" fill="#111"/>
+          <path d="M26 39c2.2 2.2 9.8 2.2 12 0" fill="none" stroke="#111" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+      </span>
+      <span id="ze-badge" class="ze-badge" hidden>1</span>
+    </button>
+
     <nav class="tabbar" role="tablist" aria-label="Seções">
       <button type="button" role="tab" data-filter="ativas" aria-selected="true" aria-label="Ativas">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
@@ -118,6 +131,20 @@
           <button type="submit" id="sheet-ok" class="btn-approve">Confirmar</button>
         </div>
       </form>
+    </div>
+
+    <div id="ze-sheet" class="sheet" hidden>
+      <button type="button" class="sheet-backdrop" id="ze-backdrop" aria-label="Fechar"></button>
+      <div class="sheet-panel ze-panel" role="dialog" aria-labelledby="ze-title">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <h2 id="ze-title">Zé</h2>
+        <p>Dicas do que está aberto</p>
+        <div id="ze-log" class="ze-log"></div>
+        <form id="ze-form" class="ze-form">
+          <input id="ze-input" maxlength="2000" placeholder="Pergunte ao Zé" autocomplete="off" enterkeyhint="send">
+          <button type="submit">Enviar</button>
+        </form>
+      </div>
     </div>
 
     <p id="app-update" class="app-update" hidden>Atualizando…</p>

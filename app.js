@@ -37,6 +37,9 @@
     peopleLoading: false,
     loginName: "",
     loginPin: "",
+    zeMessages: [],
+    zePrimed: false,
+    zeBusy: false,
   };
 
   var els = {};
@@ -311,6 +314,7 @@
         if (quiet) window.scrollTo(0, scrollY);
       }
       paintSyncLabel();
+      primeZe();
       if (!quiet) announce("Demandas atualizadas.");
     } catch (error) {
       var cached = await readModel();
@@ -1001,7 +1005,8 @@
 
   function isSheetOpen() {
     var sheet = $("sheet");
-    return !!(sheet && !sheet.hidden);
+    var ze = $("ze-sheet");
+    return !!((sheet && !sheet.hidden) || (ze && !ze.hidden));
   }
 
   function paintUpdating(show) {
@@ -1825,6 +1830,7 @@
     var locked = !state.session;
     if (els.app) els.app.classList.toggle("is-locked", locked);
     updatePushBanner();
+    syncZeButton();
     if (locked) {
       state.view = "login";
       renderLogin();
@@ -2013,8 +2019,231 @@
     window.addEventListener("touchcancel", endPull);
   }
 
+  var ZE_HISTORY = "ujump-ze-chat";
+
+  function syncZeButton() {
+    var button = $("ze-open");
+    if (!button) return;
+    button.hidden = !state.session;
+  }
+
+  function readZeHistory() {
+    try {
+      var saved = JSON.parse(sessionStorage.getItem(ZE_HISTORY) || "[]");
+      if (!Array.isArray(saved)) return [];
+      return saved.filter(function (item) {
+        return item && (item.role === "user" || item.role === "assistant") && item.content;
+      }).slice(-20).map(function (item) {
+        return { role: item.role, content: String(item.content).slice(0, 2000) };
+      });
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveZeHistory() {
+    state.zeMessages = state.zeMessages.slice(-20);
+    try { sessionStorage.setItem(ZE_HISTORY, JSON.stringify(state.zeMessages)); } catch (e) { /* ignore */ }
+  }
+
+  function buildAiContext() {
+    var model = state.model || {};
+    var items = model.items || [];
+    var activeSorted = logic.filterItems(items, "ativas", "");
+    function count(kind) {
+      var total = 0;
+      for (var i = 0; i < activeSorted.length; i++) {
+        if (activeSorted[i].due && activeSorted[i].due.kind === kind) total += 1;
+      }
+      return total;
+    }
+    var rate = model.creditRate != null ? model.creditRate : logic.CREDIT_BRL;
+    var books = logic.finance(model.doneLog || [], model.payments || [], rate);
+    var active = [];
+    var context = {
+      user: {
+        name: state.session ? state.session.name : "",
+        role: state.session ? state.session.role : "",
+      },
+      active: active,
+      overdue: count("overdue"),
+      dueToday: count("today"),
+      dueTomorrow: count("tomorrow"),
+      realizadasCount: (model.doneLog || []).length,
+      credits: books.credits,
+      financeiro: { total: books.due, paid: books.paid, balance: books.balance },
+    };
+    var limit = Math.min(60, activeSorted.length);
+    for (var n = 0; n < limit; n++) {
+      var item = activeSorted[n];
+      active.push({
+        id: item.id || "",
+        title: String(item.title || "").slice(0, 140),
+        due: (item.due && item.due.label) || item.dueRaw || "",
+        status: item.status || "",
+      });
+      if (JSON.stringify(context).length > 19000) {
+        active.pop();
+        break;
+      }
+    }
+    return context;
+  }
+
+  function zeErrorText(error) {
+    var message = (error && error.message) || "";
+    var status = error && error.status;
+    if (status === 503 && message.indexOf("Assistente ainda não configurado") !== -1) {
+      return "O Zé ainda está sendo configurado";
+    }
+    if (status === 429) return "O Zé precisa de um instante.";
+    if (status === 413) return "A mensagem passou do limite.";
+    if (status === 400) return "Não consegui entender.";
+    if (status === 502 || status === 503) return "O Zé não respondeu agora.";
+    return "Não consegui falar com o Zé agora.";
+  }
+
+  function postZe(body) {
+    var url = String((window.UJUMP_CONFIG && window.UJUMP_CONFIG.aiApiUrl) || "").trim();
+    if (!url) {
+      var missing = new Error("Assistente ainda não configurado");
+      missing.status = 503;
+      return Promise.reject(missing);
+    }
+    return fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (data) {
+        if (!response.ok) {
+          var error = new Error((data && data.error) || "falha");
+          error.status = response.status;
+          throw error;
+        }
+        return data || {};
+      });
+    });
+  }
+
+  function renderZeLog(typing) {
+    var log = $("ze-log");
+    if (!log) return;
+    log.replaceChildren();
+    state.zeMessages.forEach(function (item) {
+      log.appendChild(el("p", "ze-msg " + (item.role === "user" ? "user" : "assistant"), item.content));
+    });
+    if (typing) {
+      var wait = el("div", "ze-typing");
+      wait.appendChild(document.createElement("i"));
+      wait.appendChild(document.createElement("i"));
+      wait.appendChild(document.createElement("i"));
+      log.appendChild(wait);
+    }
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function pushZeMessage(role, content) {
+    var text = String(content || "").trim().slice(0, 2000);
+    if (!text) return;
+    state.zeMessages.push({ role: role, content: text });
+    if (state.zeMessages.length > 20) state.zeMessages = state.zeMessages.slice(-20);
+    saveZeHistory();
+  }
+
+  function showZeTips(tips) {
+    var log = $("ze-log");
+    if (!log || !tips || !tips.length) return;
+    var box = el("div", "ze-tips");
+    tips.slice(0, 6).forEach(function (tip) {
+      box.appendChild(el("span", "", String(tip).slice(0, 280)));
+    });
+    log.appendChild(box);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function setZeBadge(count) {
+    var badge = $("ze-badge");
+    if (!badge) return;
+    if (!count) {
+      badge.hidden = true;
+      badge.textContent = "";
+      return;
+    }
+    badge.hidden = false;
+    badge.textContent = String(count);
+  }
+
+  function primeZe() {
+    if (!state.session || state.zePrimed || state.zeBusy) return;
+    var sheet = $("ze-sheet");
+    if (sheet && !sheet.hidden) return;
+    state.zePrimed = true;
+    postZe({ mode: "insight", context: buildAiContext() }).then(function (data) {
+      var tips = (data && data.tips) || [];
+      if (sheet && sheet.hidden) setZeBadge(tips.length);
+    }).catch(function () { /* o selo fica quieto */ });
+  }
+
+  function openZe() {
+    var sheet = $("ze-sheet");
+    if (!sheet || !state.session) return;
+    state.zeMessages = readZeHistory();
+    sheet.hidden = false;
+    setZeBadge(0);
+    renderZeLog(true);
+    state.zeBusy = true;
+    postZe({ mode: "insight", context: buildAiContext() }).then(function (data) {
+      var reply = data && data.reply;
+      var last = state.zeMessages[state.zeMessages.length - 1];
+      if (reply && (!last || last.content !== reply)) pushZeMessage("assistant", reply);
+      renderZeLog(false);
+      showZeTips(data && data.tips);
+    }).catch(function (error) {
+      renderZeLog(false);
+      var log = $("ze-log");
+      if (log) log.appendChild(el("p", "ze-msg note", zeErrorText(error)));
+    }).then(function () {
+      state.zeBusy = false;
+    });
+  }
+
+  function closeZe() {
+    var sheet = $("ze-sheet");
+    if (sheet) sheet.hidden = true;
+  }
+
+  function sendZeQuestion(text) {
+    var content = String(text || "").trim().slice(0, 2000);
+    if (!content || state.zeBusy) return;
+    pushZeMessage("user", content);
+    renderZeLog(true);
+    state.zeBusy = true;
+    var messages = state.zeMessages.slice(-20).map(function (item) {
+      return { role: item.role, content: String(item.content).slice(0, 2000) };
+    });
+    postZe({ mode: "chat", messages: messages, context: buildAiContext() }).then(function (data) {
+      pushZeMessage("assistant", (data && data.reply) || "Não tenho uma resposta agora.");
+      renderZeLog(false);
+    }).catch(function (error) {
+      renderZeLog(false);
+      var log = $("ze-log");
+      if (log) log.appendChild(el("p", "ze-msg note", zeErrorText(error)));
+    }).then(function () {
+      state.zeBusy = false;
+    });
+  }
+
   function bind() {
     els.refresh.addEventListener("click", function () { requestRefresh(); });
+    $("ze-open").addEventListener("click", openZe);
+    $("ze-backdrop").addEventListener("click", closeZe);
+    $("ze-form").addEventListener("submit", function (event) {
+      event.preventDefault();
+      var input = $("ze-input");
+      sendZeQuestion(input.value);
+      input.value = "";
+    });
     $("push-banner-action").addEventListener("click", function () { togglePush(); });
     $("sheet-date").addEventListener("input", function (event) {
       var digits = String(event.target.value || "").replace(/\D/g, "").slice(0, 8);
@@ -2105,6 +2334,7 @@
       tabs: document.querySelector(".tabbar"),
     };
     bind();
+    syncZeButton();
     if (state.session) {
       openLinkedDemand(location.search);
       showSkeleton();
