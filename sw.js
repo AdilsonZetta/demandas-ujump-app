@@ -2,7 +2,7 @@
    A planilha pública não envia CORS. O app carrega o gviz como script.
    Rede primeiro: com internet, a resposta nova segue para a página.
    Sem rede, devolve o último script confirmado e, se faltar, o modelo salvo. */
-var SHELL_CACHE = "ujump-shell-v6";
+var SHELL_CACHE = "ujump-shell-v7";
 var DATA_CACHE = "ujump-data-v1";
 var SHELL_FILES = [
   "index.html",
@@ -137,6 +137,38 @@ self.addEventListener("fetch", function (event) {
   if (isShellPath(url)) {
     event.respondWith(networkFirstShell(event.request));
   }
+});
+
+self.addEventListener("push", function (event) {
+  var payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch (err) {
+    payload = { body: event.data ? event.data.text() : "" };
+  }
+  var target = payload.url || "./";
+  event.waitUntil(self.registration.showNotification(payload.title || "Demandas UJUMP", {
+    body: payload.body || "",
+    icon: abs("icons/icon-192.png"),
+    badge: abs("icons/icon-192.png"),
+    tag: payload.tag || "ujump",
+    data: { url: target },
+  }));
+});
+
+self.addEventListener("notificationclick", function (event) {
+  event.notification.close();
+  var raw = (event.notification.data && event.notification.data.url) || "./";
+  var target = new URL(raw, self.location).href;
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (list) {
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].url.indexOf(self.location.origin) !== 0) continue;
+      if ("navigate" in list[i]) list[i].navigate(target);
+      return list[i].focus();
+    }
+    if (self.clients.openWindow) return self.clients.openWindow(target);
+    return undefined;
+  }));
 });
 
 self.addEventListener("message", function (event) {
