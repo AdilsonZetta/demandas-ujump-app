@@ -15,7 +15,9 @@ var STATUS_PAYMENT = "Ativo";
 var STATUS_VOID = "Estornado";
 var CREDIT_BRL = 30;
 var ACTIONS = ["health", "people", "login", "approve", "reject", "complete", "payment", "payment_void"];
-var SCRIPT_VERSION = "2026-11-28-notify-scope";
+var LOG_SHEET = "Log";
+var SCRIPT_VERSION = "2026-11-28-log";
+var LOG_HEADERS = ["Data/hora", "Usuário", "Ação", "ID", "Detalhe", "Valor"];
 var PAYMENT_HEADERS = ["ID", "Data", "Valor", "Lançado por", "Observação", "Status"];
 var USERS_SHEET = "Usuários";
 var REQUEST_HEADERS = [
@@ -98,6 +100,7 @@ function handle_(data, callback) {
     }
     if (action === "login") {
       var signed = actor_(data, ["aprovador", "executor", "leitura"]);
+      logAction_(signed.name, "login", "", signed.role, "");
       return respond_({ ok: true, name: signed.name, role: signed.role }, callback);
     }
     var roles = action === "complete" ? ["aprovador", "executor"] : ["aprovador"];
@@ -158,6 +161,7 @@ function approve_(data) {
     }
     if (map.created) sheet.getRange(found.row, map.created).setValue(itemId);
     notify_("Pedido aprovado", found.id + " virou " + itemId, "?tab=ativas&id=" + encodeURIComponent(itemId));
+    logAction_(name, "approve", itemId || found.id, found.id, "");
     return { ok: true, id: found.id, status: STATUS_APPROVED, itemId: itemId };
   });
 }
@@ -184,6 +188,7 @@ function reject_(data) {
       sheet.getRange(found.row, map.note).setValue(previous ? previous + "\n" + comment : comment);
     }
     notify_("Pedido recusado", found.id + (name ? " · " + name : ""), "?tab=aprovar");
+    logAction_(name, "reject", found.id, comment, "");
     return { ok: true, id: found.id, status: STATUS_REJECTED };
   });
 }
@@ -213,6 +218,7 @@ function complete_(data) {
       found.id + " · " + (found.title || "") + (name ? " · " + name : ""),
       "?tab=concluidas&id=" + encodeURIComponent(found.id)
     );
+    logAction_(name, "complete", found.id, found.title, "");
     return {
       ok: true,
       id: found.id,
@@ -221,6 +227,45 @@ function complete_(data) {
       already: alreadyDone,
     };
   });
+}
+
+function setupLog() {
+  ensureLogSheet_();
+  SpreadsheetApp.flush();
+  return "Aba Log pronta.";
+}
+
+function ensureLogSheet_() {
+  var ss = SpreadsheetApp.getActive();
+  var sheet = ss.getSheetByName(LOG_SHEET);
+  if (!sheet) sheet = ss.insertSheet(LOG_SHEET);
+  var header = sheet.getLastColumn() ? fold_(sheet.getRange(1, 1).getDisplayValue()) : "";
+  if (header.indexOf("data") === -1) {
+    sheet.getRange(1, 1, 1, LOG_HEADERS.length).setValues([LOG_HEADERS]);
+  }
+  sheet.getRange(1, 1, 1, LOG_HEADERS.length).setBackground("#000000").setFontColor("#ffffff").setFontWeight("bold");
+  sheet.setFrozenRows(1);
+  sheet.setColumnWidth(1, 180);
+  sheet.setColumnWidth(2, 140);
+  sheet.setColumnWidth(3, 140);
+  sheet.setColumnWidth(4, 110);
+  sheet.setColumnWidth(5, 240);
+  sheet.setColumnWidth(6, 120);
+  return sheet;
+}
+
+function logAction_(user, action, id, detail, amount) {
+  try {
+    var sheet = ensureLogSheet_();
+    var zone = Session.getScriptTimeZone() || "America/Sao_Paulo";
+    var when = Utilities.formatDate(new Date(), zone, "yyyy-MM-dd'T'HH:mm:ss");
+    var row = Math.max(sheet.getLastRow(), 1) + 1;
+    var value = amount == null || amount === "" ? "" : amount;
+    sheet.getRange(row, 1).setNumberFormat("@");
+    sheet.getRange(row, 1, 1, 6).setValues([[when, user || "", action || "", id || "", detail || "", value]]);
+  } catch (err) {
+    // O registro não impede a ação.
+  }
 }
 
 function setupPagamentos() {
@@ -252,6 +297,7 @@ function payment_(data) {
       id + (name ? " · " + name : "") + (note ? " · " + note : ""),
       "?tab=financeiro"
     );
+    logAction_(name, "payment", id, note, amount);
     return { ok: true, id: id, amount: amount, date: Utilities.formatDate(when, Session.getScriptTimeZone() || "America/Sao_Paulo", "dd/MM/yyyy"), status: STATUS_PAYMENT };
   });
 }
@@ -268,6 +314,7 @@ function paymentVoid_(data) {
       return { ok: true, id: found.id, status: STATUS_VOID, already: true };
     }
     sheet.getRange(found.row, map.status).setValue(STATUS_VOID);
+    logAction_(cleanText_(data.name, 80), "payment_void", found.id, "", "");
     return { ok: true, id: found.id, status: STATUS_VOID };
   });
 }

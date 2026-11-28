@@ -190,6 +190,21 @@ function realizadasTable() {
   };
 }
 
+function testLog() {
+  const parsed = L.parseLog({
+    cols: ["Data/hora", "Usuário", "Ação", "ID", "Detalhe", "Valor"].map(function (label) { return { label: label }; }),
+    rows: [
+      row(["2026-11-28T10:00:00", "Solano", "complete", "P-18", "Filtro", ""]),
+      row(["2026-11-28T11:00:00", "Adilson", "payment", "PG-01", "Pix", "R$ 30,00"]),
+    ],
+  });
+  assert.strictEqual(parsed.headerFound, true);
+  assert.strictEqual(parsed.items[0].action, "payment");
+  assert.strictEqual(parsed.items[0].amount, 30);
+  assert.strictEqual(parsed.items[1].id, "P-18");
+  assert.strictEqual(L.parseLog({ cols: [{ label: "Resumo" }], rows: [] }).headerFound, false);
+}
+
 function testFinance() {
   const done = L.parseRealizadas(realizadasTable());
   assert.strictEqual(done.headerFound, true);
@@ -244,6 +259,7 @@ function testFinance() {
   testTitleRowBeforeHeaders();
   testSummary();
   testFinance();
+  testLog();
   await testLiveSheet();
   console.log("logic tests ok");
 })().catch(function (error) {

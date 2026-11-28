@@ -703,7 +703,7 @@ html.needs-login .ze-button,
   position: relative;
   display: grid;
   place-items: center;
-  width: 52px;
+  width: 42px;
   height: 40px;
   padding: 0;
   border: 0;
@@ -896,6 +896,210 @@ html.needs-login .ze-button,
 
 @keyframes spin { to { transform: rotate(-360deg); } }
 @keyframes rise { from { transform: translateY(16px); opacity: 0.6; } to { transform: translateY(0); opacity: 1; } }
+
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: #000;
+}
+.splash { display: none; }
+html.show-splash .splash { display: grid; }
+.splash[hidden] { display: none !important; }
+.splash-stack { display: flex; flex-direction: column; align-items: center; }
+.splash-mark {
+  display: grid;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  border-radius: 44px;
+  background: #1c1c1e;
+  color: #fff;
+  font-size: 36px;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  opacity: 0;
+  transform: scale(0.84);
+  animation: splash-mark 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.splash-word {
+  margin-top: 18px;
+  font-size: 32px;
+  font-weight: 500;
+  letter-spacing: -0.045em;
+  opacity: 0;
+  transform: translateY(10px);
+  animation: splash-word 0.4s ease-out 0.55s forwards;
+}
+.splash.is-leaving .splash-stack { animation: splash-up 0.45s ease-out forwards; }
+.splash.is-leaving { animation: splash-fade 0.45s ease-out forwards; }
+@keyframes splash-mark { to { opacity: 1; transform: scale(1); } }
+@keyframes splash-word { to { opacity: 1; transform: translateY(0); } }
+@keyframes splash-up { to { transform: translateY(-22vh) scale(0.72); opacity: 0; } }
+@keyframes splash-fade { to { opacity: 0; } }
+
+.swipe-layer, .pay-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 26;
+  display: flex;
+  flex-direction: column;
+  background: #000;
+  padding: calc(18px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));
+}
+.swipe-layer[hidden], .pay-modal[hidden] { display: none !important; }
+.swipe-close {
+  align-self: flex-start;
+  margin-bottom: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--secondary);
+  font-size: 15px;
+}
+.swipe-layer h2, .pay-amount {
+  font-size: 34px;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+}
+.pay-amount { font-size: 56px; text-align: center; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.swipe-pill {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 64px;
+  margin-top: 28px;
+  border-radius: 32px;
+  background: #1c1c1e;
+  overflow: hidden;
+  transition: width 420ms cubic-bezier(0.16, 1, 0.3, 1), height 420ms cubic-bezier(0.16, 1, 0.3, 1), border-radius 420ms ease;
+}
+.swipe-pill span { color: var(--secondary); font-size: 15px; font-weight: 500; }
+.swipe-knob {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 52px;
+  border-radius: 26px;
+  background: #fff;
+  color: #111;
+  touch-action: none;
+  cursor: grab;
+}
+.swipe-check { position: absolute; opacity: 0; }
+.swipe-pill.is-done {
+  width: 64px;
+  height: 64px;
+  margin-left: auto;
+  margin-right: auto;
+  border-radius: 32px;
+}
+.swipe-pill.is-done span { opacity: 0; }
+.swipe-pill.is-done .swipe-arrow { opacity: 0; }
+.swipe-pill.is-done .swipe-check { opacity: 1; }
+.swipe-pill.is-done .swipe-knob { left: 6px; transform: none !important; }
+.swipe-fallback {
+  align-self: center;
+  margin-top: 16px;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--secondary);
+  font-size: 14px;
+}
+.receipt {
+  margin-top: 28px;
+  padding: 20px;
+  border-radius: 22px;
+  background: #1c1c1e;
+  animation: receipt-in 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.receipt[hidden] { display: none !important; }
+.receipt h2 { margin-top: 8px; font-size: 28px; font-weight: 500; letter-spacing: -0.03em; }
+.receipt p { margin-top: 8px; color: var(--secondary); }
+.receipt .btn-approve { width: 100%; margin-top: 20px; background: #fff; color: #111; }
+@keyframes receipt-in { from { transform: translateY(28px); opacity: 0; } to { transform: none; opacity: 1; } }
+.pay-pills { display: flex; gap: 8px; margin-top: 18px; overflow-x: auto; }
+.pay-pills button, .act-pills button {
+  flex: 0 0 auto;
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 17px;
+  background: #1c1c1e;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+}
+.pay-pills button.is-on, .act-pills button.is-on { background: #fff; color: #111; }
+.pay-note { display: block; margin-top: 18px; color: var(--muted); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; }
+.pay-note input {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 8px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: #1c1c1e;
+  color: #fff;
+  font-size: 16px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.pay-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-top: auto;
+  margin-bottom: 8px;
+}
+.pay-pad button {
+  height: 62px;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font-size: 28px;
+  font-weight: 400;
+}
+.pay-pad button:active { background: #1c1c1e; border-radius: 16px; }
+.act-pills { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.act-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 4px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: inherit;
+}
+.act-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  background: #1c1c1e;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+}
+.act-copy { flex: 1; min-width: 0; }
+.act-copy strong { display: block; font-size: 15px; font-weight: 500; }
+.act-copy span { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+.act-side { flex: 0 0 auto; font-size: 13px; font-weight: 500; color: var(--secondary); text-align: right; }
+.act-side.good { color: #b7f0c8; }
+.act-side.bad { color: #ffb4ab; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

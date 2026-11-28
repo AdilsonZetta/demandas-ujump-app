@@ -636,6 +636,46 @@
     return { items: items, headerFound: true, rate: rate };
   }
 
+  function parseLog(table) {
+    var matrix = tableMatrix(table || { cols: [], rows: [] });
+    var headerIndex = -1;
+    for (var i = 0; i < matrix.length; i++) {
+      var labels = matrix[i].map(fold);
+      var hasUser = labels.some(function (label) { return label.indexOf("usuario") !== -1; });
+      var hasAction = labels.some(function (label) { return label === "acao" || label.indexOf("acao") === 0; });
+      if (hasUser && hasAction) {
+        headerIndex = i;
+        break;
+      }
+    }
+    if (headerIndex < 0) return { items: [], headerFound: false };
+    var headers = matrix[headerIndex];
+    var whenCol = columnIndex(headers, function (label) { return label.indexOf("data") !== -1; });
+    var userCol = columnIndex(headers, function (label) { return label.indexOf("usuario") !== -1; });
+    var actionCol = columnIndex(headers, function (label) { return label === "acao" || label.indexOf("acao") === 0; });
+    var idCol = columnIndex(headers, function (label) { return label === "id"; }, { allowLong: true });
+    var detailCol = columnIndex(headers, function (label) { return label.indexOf("detalhe") !== -1; });
+    var amountCol = columnIndex(headers, function (label) { return label === "valor"; });
+    var items = [];
+    for (var r = headerIndex + 1; r < matrix.length; r++) {
+      var row = matrix[r];
+      var pick = function (index) { return index >= 0 ? String(row[index] || "").trim() : ""; };
+      var action = pick(actionCol);
+      var user = pick(userCol);
+      if (!action && !user) continue;
+      items.push({
+        at: pick(whenCol),
+        user: user,
+        action: fold(action).replace(/\s+/g, "_"),
+        id: pick(idCol),
+        detail: pick(detailCol),
+        amount: parseMoney(pick(amountCol)),
+      });
+    }
+    items.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+    return { items: items, headerFound: true };
+  }
+
   function finance(items, payments, rate) {
     var list = items || [];
     var credits = 0;
@@ -672,6 +712,7 @@
     parseRequests: parseRequests,
     parseRealizadas: parseRealizadas,
     parsePayments: parsePayments,
+    parseLog: parseLog,
     parseMoney: parseMoney,
     formatBRL: formatBRL,
     finance: finance,
