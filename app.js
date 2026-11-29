@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v20";
+  var SHELL_VERSION = "ujump-shell-v21";
   var logic = window.UjumpLogic;
 
   var state = {
@@ -518,6 +518,7 @@
     row('<path d="M12 8v8M8 12h8"/>', "Correções", summary.fixes);
     rows.appendChild(sessionRow());
     rows.appendChild(notificationRow());
+    rows.appendChild(tourReplayRow());
     els.list.appendChild(head);
     els.list.appendChild(banner);
     els.list.appendChild(rows);
@@ -541,6 +542,7 @@
     els.resultMeta.hidden = true;
     els.list.replaceChildren();
     var hero = el("article", "card");
+    hero.id = "finance-hero";
     var heroBody = el("div", "card-main");
     heroBody.appendChild(el("p", "field-label", "Saldo a receber"));
     heroBody.appendChild(el("p", "finance-total", money(books.balance)));
@@ -562,6 +564,7 @@
 
     var pay = document.createElement("button");
     pay.type = "button";
+    pay.id = "pay-open";
     pay.className = "btn-complete";
     pay.textContent = "Registrar pagamento";
     pay.addEventListener("click", function () { startPayment(); });
@@ -793,6 +796,7 @@
   function sessionRow() {
     var line = document.createElement("button");
     line.type = "button";
+    line.id = "profile-logout";
     line.className = "row row-button";
     line.appendChild(iconRow('<circle cx="12" cy="8" r="3"/><path d="M5 19c1.2-3 3.4-4.5 7-4.5S17.8 16 19 19"/>'));
     if (state.session && state.session.name) {
@@ -825,6 +829,18 @@
     return line;
   }
 
+  function tourReplayRow() {
+    var line = document.createElement("button");
+    line.type = "button";
+    line.className = "row row-button";
+    line.id = "tour-replay";
+    line.appendChild(iconRow('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2"/>'));
+    line.appendChild(el("span", "", "Ver tour novamente"));
+    line.appendChild(el("b", "", "Zé"));
+    line.addEventListener("click", function () { startTour(true); });
+    return line;
+  }
+
   function notificationLabel() {
     if (state.push === "on") return "Ativadas";
     if (state.push === "denied") return "Bloqueadas";
@@ -834,6 +850,7 @@
 
   function notificationRow() {
     var wrap = el("div", "push-block");
+    wrap.id = "notify-row";
     var line = document.createElement("button");
     line.type = "button";
     line.className = "row row-button";
@@ -1183,11 +1200,20 @@
     var sheet = $("update-sheet");
     if (!sheet || state.applyingUpdate) return;
     sheet.hidden = false;
+    var tour = $("tour");
+    if (tour) tour.hidden = true;
   }
 
   function hideUpdatePrompt() {
     var sheet = $("update-sheet");
     if (sheet) sheet.hidden = true;
+    if (state.tour) {
+      var tour = $("tour");
+      if (tour) tour.hidden = false;
+      placeTour();
+    } else {
+      maybeStartTour();
+    }
   }
 
   function dismissUpdatePrompt() {
@@ -2426,6 +2452,285 @@
     action.hidden = false;
   }
 
+  function tourKey() {
+    var name = state.session && state.session.name ? String(state.session.name).trim().toLowerCase() : "";
+    return "ujump-tour:" + name;
+  }
+
+  function tourSeen() {
+    try { return localStorage.getItem(tourKey()) === "1"; } catch (e) { return false; }
+  }
+
+  function markTourSeen() {
+    try { localStorage.setItem(tourKey(), "1"); } catch (e) { /* ignore */ }
+  }
+
+  function updateSheetOpen() {
+    var sheet = $("update-sheet");
+    return !!(sheet && !sheet.hidden);
+  }
+
+  function firstTourDemand() {
+    var items = logic.filterItems(state.model.items || [], "ativas", "");
+    for (var i = 0; i < items.length; i++) {
+      if (!items[i].closed && !items[i].notDone) return items[i];
+    }
+    return null;
+  }
+
+  function tourCatalog() {
+    var steps = [
+      {
+        title: "Oi, eu sou o Zé",
+        text: "Vou te mostrar o Demandas, um passo de cada vez. Pode pular quando quiser.",
+      },
+      {
+        tab: "ativas",
+        title: "Demandas abertas",
+        text: "Aqui ficam as demandas em andamento. As mais urgentes aparecem primeiro.",
+        target: "#list",
+      },
+      {
+        tab: "ativas",
+        title: "Filtros de prazo",
+        text: "Atrasadas já passou do dia. Hoje e Amanhã são o prazo. Semana é o que vem logo. A confirmar ainda não tem data.",
+        target: ".chips",
+        optional: true,
+      },
+      {
+        tab: "ativas",
+        title: "O card",
+        text: "Cada card mostra o código, o título e o prazo. Toque nele para abrir o detalhe.",
+        target: "#list .card",
+        optional: true,
+      },
+      {
+        tab: "ativas",
+        detail: true,
+        title: "O detalhe",
+        text: "Situação, prazo, próximo passo e o histórico ficam nesta tela.",
+        target: "#list .card",
+        optional: true,
+      },
+      {
+        tab: "ativas",
+        detail: true,
+        title: "Concluir",
+        text: "Foi feita entra nas realizadas. O crédito fica em branco para preencher depois. Não foi feita não gera crédito e sai das listas. A observação é opcional.",
+        target: "#list .btn-complete",
+        optional: true,
+      },
+    ];
+    if (isApprover()) {
+      steps.push({
+        tab: "aprovar",
+        title: "Aprovações",
+        text: "Pedidos novos esperam aqui. Aprovar vira uma demanda. Recusar devolve, com um comentário se quiser.",
+        target: "[data-filter='aprovar']",
+      });
+    }
+    steps.push({
+      tab: "financeiro",
+      title: "Financeiro",
+      text: "Os créditos das demandas feitas, vezes R$ 30, formam o total. O saldo desconta o que já foi pago. Sem crédito definido fica de fora dessa conta.",
+      target: "#finance-hero",
+    });
+    steps.push({
+      tab: "financeiro",
+      title: "Registrar pagamento",
+      text: isApprover()
+        ? "Toque aqui para lançar um valor pago. O total pago e o saldo mudam na hora."
+        : "Este botão lança um pagamento. Só um aprovador consegue registrar.",
+      target: "#pay-open",
+      optional: true,
+    });
+    steps.push({
+      tab: "atividade",
+      title: "Atividade",
+      text: "O registro de quem entrou, aprovou, concluiu, recusou ou lançou um pagamento.",
+      target: ".act-pills",
+      optional: true,
+    });
+    steps.push({
+      id: "push",
+      title: "Notificações",
+      text: "Ative para saber de demanda nova e de conclusão. Se o aviso estiver na tela, o botão Ativar liga agora.",
+    });
+    steps.push({
+      tab: "ativas",
+      title: "Atualização",
+      text: "A lista se atualiza sozinha. Quando sair uma versão nova do app, aparece um aviso com o botão Atualizar.",
+      target: "#updated",
+    });
+    steps.push({
+      tab: "resumo",
+      title: "Perfil e sair",
+      text: "O resumo mostra o andamento. Sair volta para o PIN. Dá para ver este tour de novo por aqui.",
+      target: "#profile-logout",
+    });
+    steps.push({
+      title: "Pergunte ao Zé",
+      text: "Eu aviso o que importa e respondo perguntas sobre as demandas. Toque neste botão quando quiser conversar.",
+      target: "#ze-open",
+    });
+    return steps;
+  }
+
+  function maybeStartTour() {
+    if (state.tour || state.tourHold) return;
+    if (!state.session || !state.model || state.view === "login") return;
+    if (updateSheetOpen() || tourSeen()) return;
+    var splash = $("splash");
+    if (splash && !splash.hidden) {
+      setTimeout(maybeStartTour, 400);
+      return;
+    }
+    startTour(false);
+  }
+
+  function startTour(replay) {
+    if (!state.session || !state.model || updateSheetOpen()) return;
+    state.tour = { index: 0, dir: 1, steps: tourCatalog(), replay: !!replay };
+    showTourStep();
+  }
+
+  function finishTour() {
+    markTourSeen();
+    state.tour = null;
+    var layer = $("tour");
+    if (layer) layer.hidden = true;
+    state.detailId = "";
+    state.filter = "ativas";
+    syncTabs();
+    if (state.model) render();
+  }
+
+  function dropTourStep() {
+    var tour = state.tour;
+    if (!tour) return;
+    tour.steps.splice(tour.index, 1);
+    if (!tour.steps.length) {
+      finishTour();
+      return;
+    }
+    if (tour.index >= tour.steps.length) tour.index = tour.steps.length - 1;
+    if (tour.dir < 0 && tour.index > 0) tour.index -= 1;
+    showTourStep();
+  }
+
+  function showTourStep() {
+    var tour = state.tour;
+    if (!tour) return;
+    var step = tour.steps[tour.index];
+    if (!step) {
+      finishTour();
+      return;
+    }
+    state.tourHold = true;
+    if (step.id === "push") {
+      var banner = $("push-banner");
+      if (banner && !banner.hidden) {
+        step.target = "#push-banner";
+      } else {
+        step.tab = "resumo";
+        step.target = "#notify-row";
+      }
+    }
+    if (step.tab) {
+      state.filter = step.tab;
+      if (!step.detail) state.detailId = "";
+      syncTabs();
+    }
+    if (step.detail) {
+      var item = firstTourDemand();
+      if (!item) {
+        state.tourHold = false;
+        dropTourStep();
+        return;
+      }
+      state.filter = "ativas";
+      state.detailId = item.id;
+      syncTabs();
+    }
+    state.tourHold = false;
+    render();
+  }
+
+  function moveTour(dir) {
+    var tour = state.tour;
+    if (!tour) return;
+    tour.dir = dir;
+    var next = tour.index + dir;
+    if (next < 0) return;
+    if (next >= tour.steps.length) {
+      finishTour();
+      return;
+    }
+    tour.index = next;
+    showTourStep();
+  }
+
+  function targetVisible(node) {
+    if (!node || node.hidden) return false;
+    var rect = node.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  }
+
+  function placeTour() {
+    var tour = state.tour;
+    var layer = $("tour");
+    if (!tour || !layer || updateSheetOpen()) {
+      if (layer && updateSheetOpen()) layer.hidden = true;
+      return;
+    }
+    var step = tour.steps[tour.index];
+    if (!step) return;
+    var node = step.target ? document.querySelector(step.target) : null;
+    if (step.target && !targetVisible(node)) {
+      if (step.optional || step.detail) {
+        dropTourStep();
+        return;
+      }
+      node = null;
+    }
+    $("tour-count").textContent = (tour.index + 1) + "/" + tour.steps.length;
+    $("tour-title").textContent = step.title;
+    $("tour-text").textContent = step.text;
+    $("tour-back").disabled = tour.index === 0;
+    $("tour-next").textContent = tour.index === tour.steps.length - 1 ? "Concluir" : "Próximo";
+    layer.hidden = false;
+    layer.classList.toggle("is-spot", !!node);
+    var ring = $("tour-ring");
+    var bubble = $("tour-bubble");
+    if (!node) {
+      ring.hidden = true;
+      bubble.style.top = "50%";
+      bubble.style.bottom = "auto";
+      bubble.style.transform = "translateY(-50%)";
+      return;
+    }
+    if (!state.tourScrolling) {
+      state.tourScrolling = true;
+      node.scrollIntoView({ block: "nearest", inline: "nearest" });
+      setTimeout(function () { state.tourScrolling = false; }, 350);
+    }
+    var rect = node.getBoundingClientRect();
+    var pad = 8;
+    var top = Math.max(8, rect.top - pad);
+    var height = Math.min(rect.height + pad * 2, Math.max(48, window.innerHeight - top - 150));
+    var left = Math.max(8, rect.left - pad);
+    var width = Math.min(rect.width + pad * 2, window.innerWidth - left - 8);
+    ring.hidden = false;
+    ring.style.top = top + "px";
+    ring.style.left = left + "px";
+    ring.style.width = width + "px";
+    ring.style.height = height + "px";
+    bubble.style.transform = "";
+    bubble.style.bottom = "auto";
+    if (top < window.innerHeight * 0.46) bubble.style.top = Math.min(top + height + 12, window.innerHeight - 230) + "px";
+    else bubble.style.top = "16px";
+  }
+
   function render() {
     var locked = !state.session;
     if (els.app) els.app.classList.toggle("is-locked", locked);
@@ -2433,11 +2738,15 @@
     syncZeButton();
     if (locked) {
       state.view = "login";
+      state.tour = null;
+      var tourLayer = $("tour");
+      if (tourLayer) tourLayer.hidden = true;
       if (!document.getElementById("pin-dots")) renderLogin();
       return;
     }
     if (state.detailId) {
       renderDetail();
+      finishRender();
       return;
     }
     var model = state.model;
@@ -2477,6 +2786,13 @@
     els.progressLabel.textContent = totals.closed + " de " + totals.all;
     els.progressFill.style.width = Math.round(ratio * 100) + "%";
     renderList();
+    finishRender();
+  }
+
+  function finishRender() {
+    if (state.tourHold) return;
+    if (state.tour) placeTour();
+    else maybeStartTour();
   }
 
   function renderFatal(error) {
@@ -2850,6 +3166,15 @@
     $("pay-close").addEventListener("click", function () {
       $("pay-modal").hidden = true;
     });
+    $("tour-back").addEventListener("click", function () { moveTour(-1); });
+    $("tour-skip").addEventListener("click", finishTour);
+    $("tour-next").addEventListener("click", function () { moveTour(1); });
+    window.addEventListener("resize", function () {
+      if (state.tour) placeTour();
+    });
+    window.addEventListener("scroll", function () {
+      if (state.tour && !state.tourScrolling) placeTour();
+    }, { passive: true });
     $("update-now").addEventListener("click", applyPublishedUpdate);
     $("update-later").addEventListener("click", dismissUpdatePrompt);
     $("update-backdrop").addEventListener("click", dismissUpdatePrompt);

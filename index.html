@@ -225,6 +225,30 @@
       </div>
     </div>
 
+    <div id="tour" class="tour" hidden>
+      <div class="tour-catch"></div>
+      <div id="tour-ring" class="tour-ring" hidden></div>
+      <div id="tour-bubble" class="tour-bubble" role="dialog" aria-labelledby="tour-title">
+        <div class="tour-ze">
+          <svg viewBox="0 0 64 64" aria-hidden="true">
+            <circle cx="32" cy="34" r="20" fill="#f2f2f7"/>
+            <path d="M20 24c2-6 8-8 12-8s10 2 12 8" fill="none" stroke="#111" stroke-width="2" stroke-linecap="round"/>
+            <ellipse class="ze-eye" cx="26" cy="32" rx="2.2" ry="2.8" fill="#111"/>
+            <ellipse class="ze-eye" cx="38" cy="32" rx="2.2" ry="2.8" fill="#111"/>
+            <path d="M26 39c2.2 2.2 9.8 2.2 12 0" fill="none" stroke="#111" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+          <p id="tour-count" class="tour-kicker">1/12</p>
+        </div>
+        <h2 id="tour-title">Oi, eu sou o Zé</h2>
+        <p id="tour-text"></p>
+        <div class="tour-actions">
+          <button type="button" id="tour-back" class="btn-quiet">Voltar</button>
+          <button type="button" id="tour-skip" class="btn-quiet">Pular</button>
+          <button type="button" id="tour-next" class="btn-approve">Próximo</button>
+        </div>
+      </div>
+    </div>
+
     <div id="update-sheet" class="sheet update-sheet" hidden>
       <button type="button" class="sheet-backdrop" id="update-backdrop" aria-label="Depois"></button>
       <div class="sheet-panel update-panel" role="dialog" aria-labelledby="update-title" aria-modal="true">
