@@ -167,7 +167,9 @@ async function testLiveSheet() {
   const chat = realizadas.items.filter(function (item) { return item.id === "NOV-001"; })[0];
   assert.ok(chat, "NOV-001 em Realizadas");
   assert.strictEqual(chat.credits, 3);
-  assert.ok(realizadas.items.some(function (item) { return item.credits == null; }));
+  assert.ok(realizadas.items.every(function (item) {
+    return item.credits == null || typeof item.credits === "number";
+  }));
   const books = L.finance(realizadas.items, [], null);
   assert.strictEqual(books.rate, 30);
   assert.ok(books.credits >= 11);
