@@ -172,6 +172,15 @@ async function testLiveSheet() {
   assert.strictEqual(books.rate, 30);
   assert.ok(books.credits >= 11);
   assert.strictEqual(books.due, Math.round(books.credits * 30 * 100) / 100);
+  const pay = L.parsePayments(await load("Pagamentos"));
+  assert.strictEqual(pay.headerFound, true);
+  const pg = pay.items.filter(function (item) { return item.id === "PG-01"; })[0];
+  assert.ok(pg, "PG-01");
+  assert.strictEqual(pg.amount, 1500);
+  assert.strictEqual(pg.voided, false);
+  const fin = L.finance(realizadas.items, pay.items, pay.rate || 30);
+  assert.strictEqual(fin.paid, 1500);
+  assert.strictEqual(fin.balance, 1800);
   const requests = L.parseRequests({
     cols: ["ID", "Data do pedido", "Solicitante", "Demanda", "Descrição", "Status", "Aprovado por", "Data da decisão", "Observação", "Item criado"].map(function (label) {
       return { label: label };
@@ -215,6 +224,16 @@ function testLog() {
   assert.strictEqual(parsed.items[0].amount, 30);
   assert.strictEqual(parsed.items[1].id, "P-18");
   assert.strictEqual(L.parseLog({ cols: [{ label: "Resumo" }], rows: [] }).headerFound, false);
+  const wipedLog = L.parseLog({
+    cols: ["", "", "", "", "", ""].map(function () { return { label: "" }; }),
+    rows: [
+      row(["Data/hora", "Usuário", "Ação", "ID", "Detalhe", null]),
+      row(["2026-11-29T11:42:02", "Adilson", "payment", "PG-01", "", 1500]),
+    ],
+  });
+  assert.strictEqual(wipedLog.headerFound, true);
+  assert.strictEqual(wipedLog.items[0].amount, 1500);
+  assert.strictEqual(wipedLog.items[0].id, "PG-01");
 }
 
 function testFinance() {
@@ -256,6 +275,23 @@ function testFinance() {
   assert.strictEqual(summary.due, 120);
   assert.strictEqual(summary.paid, 150);
   assert.strictEqual(summary.balance, -30);
+  const wiped = L.parsePayments({
+    cols: new Array(9).fill(0).map(function () { return { label: "" }; }),
+    rows: [
+      row(["ID", null, null, "Lançado por", "Observação", "Status", null, "Valor por crédito", 30]),
+      row(["PG-01", "Date(2026,10,28)", 1500, "Adilson", "", "Ativo"]),
+    ],
+  });
+  assert.strictEqual(wiped.headerFound, true);
+  assert.strictEqual(wiped.rate, 30);
+  assert.strictEqual(wiped.items.length, 1);
+  assert.strictEqual(wiped.items[0].amount, 1500);
+  assert.strictEqual(wiped.items[0].date, "28/11/2026");
+  assert.strictEqual(wiped.items[0].voided, false);
+  const liveShape = L.finance([{ id: "x", credits: 110 }], wiped.items, wiped.rate);
+  assert.strictEqual(liveShape.paid, 1500);
+  assert.strictEqual(liveShape.due, 3300);
+  assert.strictEqual(liveShape.balance, 1800);
   assert.strictEqual(L.formatBRL(1234.5), "R$ 1.234,50");
   assert.strictEqual(L.parseMoney("R$ 1.500,00"), 1500);
   const fallback = L.finance(done.items, [], null);

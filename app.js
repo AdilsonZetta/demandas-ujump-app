@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v17";
+  var SHELL_VERSION = "ujump-shell-v18";
   var logic = window.UjumpLogic;
 
   var state = {
@@ -57,13 +57,14 @@
     return document.getElementById(id);
   }
 
-  function sheetUrl(name) {
+  function sheetUrl(name, options) {
     var url =
       "https://docs.google.com/spreadsheets/d/" +
       SHEET_ID +
       "/gviz/tq?tqx=" +
       encodeURIComponent("out:json;responseHandler:" + CALLBACK);
     if (name) url += "&sheet=" + encodeURIComponent(name);
+    if (options && options.headers != null) url += "&headers=" + options.headers;
     url += "&t=" + Date.now();
     return url;
   }
@@ -74,7 +75,7 @@
     }
   }
 
-  function loadSheet(name) {
+  function loadSheet(name, options) {
     return new Promise(function (resolve, reject) {
       var settled = false;
       var script = document.createElement("script");
@@ -115,7 +116,7 @@
       script.onerror = function () {
         finish(new Error("Sem conexão com a planilha."));
       };
-      script.src = sheetUrl(name);
+      script.src = sheetUrl(name, options);
       document.head.appendChild(script);
     });
   }
@@ -258,7 +259,7 @@
     }
     var logTable = null;
     try {
-      logTable = await loadSheet("Log");
+      logTable = await loadSheet("Log", { headers: 0 });
     } catch (e) {
       logTable = null;
     }
