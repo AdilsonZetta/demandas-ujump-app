@@ -1128,6 +1128,51 @@ html.show-splash .splash { display: grid; }
 .act-side.good { color: #b7f0c8; }
 .act-side.bad { color: #ffb4ab; }
 
+.tour {
+  position: fixed;
+  inset: 0;
+  z-index: 36;
+}
+.tour[hidden] { display: none !important; }
+.tour-catch { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.78); }
+.tour.is-spot .tour-catch { background: transparent; }
+.tour-ring {
+  position: fixed;
+  z-index: 1;
+  border-radius: 18px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.78);
+  outline: 1.5px solid rgba(255, 255, 255, 0.92);
+  pointer-events: none;
+  transition: top 0.32s var(--ease), left 0.32s var(--ease), width 0.32s var(--ease), height 0.32s var(--ease);
+}
+.tour-ring[hidden] { display: none !important; }
+.tour-bubble {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  z-index: 2;
+  max-width: 400px;
+  margin: 0 auto;
+  padding: 16px 16px 14px;
+  border-radius: 22px;
+  background: #1c1c1e;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+}
+.tour-ze { display: flex; gap: 12px; align-items: center; }
+.tour-ze svg { width: 48px; height: 48px; flex: none; }
+.tour-kicker { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.tour-bubble h2 {
+  margin-top: 12px;
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+.tour-bubble > p { margin-top: 6px; color: var(--secondary); font-size: 15px; line-height: 1.4; }
+.tour-actions { display: flex; gap: 8px; margin-top: 16px; }
+.tour-actions .btn-quiet,
+.tour-actions .btn-approve { flex: 1; min-height: 44px; }
+.tour-actions .btn-quiet:disabled { opacity: 0.35; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
