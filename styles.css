@@ -1051,6 +1051,49 @@ html.show-splash .splash { display: grid; }
 .btn-not-done { background: #3a2424; color: #ffb4ab; }
 .btn-done:disabled, .btn-not-done:disabled { opacity: 0.55; }
 .done-hint { margin-top: 10px; color: var(--muted); font-size: 13px; }
+.done-attach { margin-top: 16px; }
+.done-attach .field-label { display: block; margin-bottom: 8px; }
+.done-attach > .btn-quiet { width: 100%; }
+.done-attach-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--secondary);
+  font-size: 14px;
+}
+.done-attach-info[hidden],
+.done-attach-progress[hidden],
+.done-attach-error[hidden] { display: none !important; }
+.done-attach-progress { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.done-attach-progress .bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+.done-attach-progress .bar span {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: #fff;
+  transition: width 160ms linear;
+}
+.done-attach-error { margin: 8px 0 0; color: #ffb4ab; font-size: 13px; }
+.attach-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 280px;
+  object-fit: contain;
+  border-radius: 16px;
+  background: #000;
+}
+.attach-video { width: 100%; max-height: 280px; border-radius: 16px; background: #000; }
+.attach-file { margin: 0 0 8px; }
+.attach-card .btn-download { width: 100%; margin: 8px 0 0; text-align: center; text-decoration: none; }
 .done-cancel { background: #2c2c2e; color: #fff; }
 @keyframes receipt-in { from { transform: translateY(28px); opacity: 0; } to { transform: none; opacity: 1; } }
 .pay-pills { display: flex; gap: 8px; margin-top: 18px; overflow-x: auto; }

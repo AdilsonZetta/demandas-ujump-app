@@ -6,4 +6,5 @@ window.UJUMP_CONFIG = {
   vapidPublicKey: "BKaUNrBNcqDtie6KpOn2E4EzanrSNWvmFY2XuNMAAV_iAWJ2Tdx24jH8o68zw8vlg_HwBT2ulDgvC-eDYyDkjN8",
   pushApiUrl: "https://ijjhtfryawtjoxvprjix.supabase.co/functions/v1/ujump-push",
   aiApiUrl: "https://ijjhtfryawtjoxvprjix.supabase.co/functions/v1/demandas-ai",
+  uploadApiUrl: "https://ijjhtfryawtjoxvprjix.supabase.co/functions/v1/ujump-upload",
 };

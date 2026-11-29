@@ -18,7 +18,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=ujump-shell-v23">
+  <link rel="stylesheet" href="styles.css?v=ujump-shell-v24">
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.addEventListener("message", function (event) {
@@ -168,6 +168,20 @@
           <textarea id="done-obs" maxlength="2000" placeholder="Opcional"></textarea>
         </label>
         <p class="done-hint">Opcional. Se não foi feita, o motivo ajuda quem acompanha.</p>
+        <div class="done-attach">
+          <label class="field-label" for="done-file">Anexo (opcional)</label>
+          <input type="file" id="done-file" accept="image/*,application/pdf,video/*" hidden>
+          <button type="button" id="done-attach-btn" class="btn-quiet">📎 Anexar foto, PDF ou vídeo</button>
+          <div id="done-attach-info" class="done-attach-info" hidden>
+            <span id="done-attach-name"></span> · <span id="done-attach-size"></span>
+            <button type="button" id="done-attach-clear" class="btn-quiet" aria-label="Remover anexo">Remover</button>
+          </div>
+          <div id="done-attach-progress" class="done-attach-progress" hidden>
+            <div class="bar"><span id="done-attach-bar"></span></div>
+            <span id="done-attach-pct">0%</span>
+          </div>
+          <p id="done-attach-error" class="done-attach-error" role="alert" hidden></p>
+        </div>
         <button type="button" id="done-yes" class="btn-done">Foi feita</button>
         <button type="button" id="done-no" class="btn-not-done">Não foi feita</button>
         <button type="button" id="done-cancel" class="btn-quiet done-cancel">Cancelar</button>
@@ -279,8 +293,8 @@
   <noscript>
     <p>Ative o JavaScript para ler as demandas da planilha.</p>
   </noscript>
-  <script src="config.js?v=ujump-shell-v23"></script>
-  <script src="logic.js?v=ujump-shell-v23" defer></script>
-  <script src="app.js?v=ujump-shell-v23" defer></script>
+  <script src="config.js?v=ujump-shell-v24"></script>
+  <script src="logic.js?v=ujump-shell-v24" defer></script>
+  <script src="app.js?v=ujump-shell-v24" defer></script>
 </body>
 </html>
