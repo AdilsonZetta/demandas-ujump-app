@@ -301,9 +301,56 @@ function testFinance() {
   assert.strictEqual(missingSheet.headerFound, false);
 }
 
+function testAttachments() {
+  const base = "https://ijjhtfryawtjoxvprjix.supabase.co/storage/v1/object/public/ujump-anexos/P-50/20261129-11111111-1111-1111-1111-111111111111/foto.jpg";
+  const one = L.parseAttachments(base + "?download=foto.jpg");
+  assert.strictEqual(one.length, 1);
+  assert.strictEqual(one[0].name, "foto.jpg");
+  assert.strictEqual(one[0].kind, "image");
+  assert.strictEqual(one[0].url, base);
+  const named = base.replace("foto.jpg", "video-final.mp4") + "?download=" + encodeURIComponent("Relatório final.mp4");
+  const pdf = "https://ijjhtfryawtjoxvprjix.supabase.co/storage/v1/object/public/ujump-anexos/P-50/20261129-22222222-2222-2222-2222-222222222222/nota.pdf?download=nota.pdf";
+  const two = L.parseAttachments(named + "\n" + pdf);
+  assert.strictEqual(two.length, 2);
+  assert.strictEqual(two[0].name, "Relatório final.mp4");
+  assert.strictEqual(two[0].kind, "video");
+  assert.strictEqual(two[1].kind, "pdf");
+  const plain = L.parseAttachments(base);
+  assert.strictEqual(plain[0].name, "foto.jpg");
+  assert.strictEqual(plain[0].downloadUrl, base + "?download=" + encodeURIComponent("foto.jpg"));
+  assert.deepStrictEqual(L.parseAttachments("https://example.com/foto.jpg"), []);
+  assert.deepStrictEqual(L.parseAttachments(""), []);
+  const withCol = L.parseDemands({
+    cols: ["ID", "Demanda", "Situação", "Data de conclusão", "Próximo passo", "Registro", "Anexo"].map(function (label) { return { label: label }; }),
+    rows: [row(["P-50", "Foto do evento", "A fazer", "30/11/2026", "Publicar", "26/11/2026", base + "?download=foto.jpg"])],
+  }, { today: TODAY });
+  assert.strictEqual(withCol.items[0].attachments.length, 1);
+  assert.strictEqual(withCol.items[0].attachments[0].kind, "image");
+  const withoutCol = L.parseDemands({
+    cols: ["ID", "Demanda", "Situação", "Data de conclusão", "Próximo passo", "Registro"].map(function (label) { return { label: label }; }),
+    rows: [row(["P-51", "Sem arquivo", "A fazer", "30/11/2026", "", "26/11/2026"])],
+  }, { today: TODAY });
+  assert.deepStrictEqual(withoutCol.items[0].attachments, []);
+  const headers = ["", "ID", "Atualização", "Explicação", "Nível sugerido", "Créditos estimados", "Sistema", "Data do registro", "Situação", "Observação"];
+  while (headers.length < 16) headers.push("");
+  headers.push("Anexo");
+  const done = L.parseRealizadas({
+    cols: headers.map(function () { return { label: "" }; }),
+    rows: [
+      row(headers),
+      row(["", "P-50", "Foto", "Texto", "Grande", "3", "Eventos UJUMP", "29/11/2026", "Concluído", "ok", "", "", "", "", "", "", pdf]),
+    ],
+  });
+  assert.strictEqual(done.headerFound, true);
+  assert.strictEqual(done.items[0].credits, 3);
+  assert.strictEqual(done.items[0].attachments.length, 1);
+  assert.strictEqual(done.items[0].attachments[0].kind, "pdf");
+}
+
 (async function main() {
   testClassify();
   testHeaderAndBlanks();
+  testAttachments();
   testTitleRowBeforeHeaders();
   testSummary();
   testFinance();

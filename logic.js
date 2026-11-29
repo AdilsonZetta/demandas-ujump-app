@@ -244,6 +244,9 @@
     });
     if (dueCol < 0 && statusCol >= 0) dueCol = statusCol + 1;
     if (registeredCol < 0 && nextCol >= 0) registeredCol = nextCol + 1;
+    var attachCol = columnIndex(headers, function (label) {
+      return label === "anexo" || label === "anexos";
+    });
     var idCol = columnIndex(headers, function (label) {
       return isIdHeader(label);
     }, { allowLong: true });
@@ -271,6 +274,7 @@
         registered: registeredCol >= 0 ? String(row[registeredCol] || "").trim() : "",
         closed: isClosed(status),
         notDone: isNotDone(status),
+        attachments: attachCol >= 0 ? parseAttachments(row[attachCol]) : [],
         order: items.length,
       });
     }
@@ -560,6 +564,30 @@
     return idCol + 4;
   }
 
+  function safeDecode(text) {
+    try { return decodeURIComponent(text); } catch (e) { return text; }
+  }
+
+  function parseAttachments(text) {
+    return String(text || "").split(/\s+/).filter(function (part) {
+      return /^https:\/\/[^\s]+\/storage\/v1\/object\/public\/ujump-anexos\//.test(part);
+    }).map(function (part) {
+      var base = part.split("?")[0];
+      var match = /[?&]download=([^&]+)/.exec(part);
+      var name = match ? safeDecode(match[1].replace(/\+/g, " ")) : safeDecode(base.split("/").pop());
+      var ext = (name.split(".").pop() || "").toLowerCase();
+      var kind = /^(jpe?g|png|gif|webp|heic|heif|avif|bmp)$/.test(ext) ? "image"
+        : ext === "pdf" ? "pdf"
+        : /^(mp4|mov|webm|m4v|3gp|mkv|avi)$/.test(ext) ? "video" : "file";
+      return {
+        url: base,
+        downloadUrl: part.indexOf("download=") === -1 ? base + "?download=" + encodeURIComponent(name) : part,
+        name: name,
+        kind: kind,
+      };
+    });
+  }
+
   function parseRealizadas(table) {
     var matrix = tableMatrix(table || { cols: [], rows: [] });
     var headerIndex = -1;
@@ -575,6 +603,9 @@
     var idCol = columnIndex(headers, function (label) { return label === "id"; }, { allowLong: true });
     if (idCol < 0) return { items: [], headerFound: false };
     var pointsCol = creditColumn(headers, idCol);
+    var attachCol = columnIndex(headers, function (label) {
+      return label === "anexo" || label === "anexos";
+    }, { allowLong: true });
     var items = [];
     for (var r = headerIndex + 1; r < matrix.length; r++) {
       var row = matrix[r];
@@ -590,6 +621,7 @@
         date: String(row[idCol + 6] || "").trim(),
         status: String(row[idCol + 7] || "").trim(),
         note: String(row[idCol + 8] || "").trim(),
+        attachments: attachCol >= 0 ? parseAttachments(row[attachCol]) : [],
       });
     }
     return { items: items, headerFound: true, creditColumn: pointsCol };
@@ -735,6 +767,7 @@
     parseSummary: parseSummary,
     parseRequests: parseRequests,
     parseRealizadas: parseRealizadas,
+    parseAttachments: parseAttachments,
     parsePayments: parsePayments,
     parseLog: parseLog,
     parseMoney: parseMoney,

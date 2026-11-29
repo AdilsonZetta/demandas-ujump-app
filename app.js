@@ -6,7 +6,9 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v23";
+  var SHELL_VERSION = "ujump-shell-v24";
+  var ATTACH_MAX_BYTES = 50 * 1024 * 1024;
+  var ATTACH_ACCEPT = "image/*,application/pdf,video/*";
   var logic = window.UjumpLogic;
 
   var state = {
@@ -1041,7 +1043,9 @@
     var card = el("article", "card" + (item.closed ? "" : dueClass(item.due.kind)));
     var main = el("div", "card-main");
     var top = el("div", "card-top");
-    top.appendChild(el("p", "demand-id", item.id || "—"));
+    var idLine = el("p", "demand-id", item.id || "—");
+    if (mergedAttachments(item).length) idLine.appendChild(el("span", "attach-mark", " 📎"));
+    top.appendChild(idLine);
     top.appendChild(el("p", "badge badge-" + statusTone(item.status), item.status));
     top.appendChild(renderDue(item.due, item.closed));
     main.appendChild(top);
@@ -1570,6 +1574,9 @@
       if (payload.date) params.set("date", payload.date);
       if (payload.done != null) params.set("done", payload.done ? "true" : "false");
       if (payload.obs) params.set("obs", payload.obs);
+      if (payload.attachment) params.set("attachment", payload.attachment);
+      if (payload.attachmentName) params.set("attachmentName", payload.attachmentName);
+      if (payload.attachmentType) params.set("attachmentType", payload.attachmentType);
       params.set("callback", cb);
       var script = document.createElement("script");
       var timer = setTimeout(function () {
@@ -1838,17 +1845,229 @@
     item.status = "Não realizada";
   }
 
+  function uploadApiUrl() {
+    var config = window.UJUMP_CONFIG || {};
+    return String(config.uploadApiUrl || "").trim();
+  }
+
+  function guessContentType(file) {
+    var given = String(file && file.type || "").trim().toLowerCase();
+    if (/^image\/[\w.+-]+$/.test(given) || given === "application/pdf" || /^video\/[\w.+-]+$/.test(given)) return given;
+    var ext = (String(file && file.name || "").split(".").pop() || "").toLowerCase();
+    var map = {
+      jpg: "image/jpeg",
+      jpeg: "image/jpeg",
+      png: "image/png",
+      heic: "image/heic",
+      webp: "image/webp",
+      gif: "image/gif",
+      pdf: "application/pdf",
+      mp4: "video/mp4",
+      mov: "video/quicktime",
+      webm: "video/webm",
+      "3gp": "video/3gpp",
+    };
+    return map[ext] || "";
+  }
+
+  function formatFileSize(bytes) {
+    var size = Number(bytes) || 0;
+    if (size < 1024) return size + " B";
+    if (size < 1024 * 1024) return (size / 1024).toFixed(1).replace(".", ",") + " KB";
+    return (size / (1024 * 1024)).toFixed(1).replace(".", ",") + " MB";
+  }
+
+  function middleEllipsis(name) {
+    var text = String(name || "");
+    if (text.length <= 32) return text;
+    return text.slice(0, 14) + "…" + text.slice(text.length - 14);
+  }
+
+  function postUpload(body) {
+    return fetch(uploadApiUrl(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(function (response) {
+      return response.json().catch(function () {
+        return { ok: false, error: "Resposta inválida do envio.", code: "error" };
+      }).then(function (data) {
+        if (data && data.status == null) data.status = response.status;
+        return data;
+      });
+    });
+  }
+
+  function uploadFailure(data) {
+    var error = new Error((data && data.error) || "Não consegui preparar o anexo.");
+    error.code = (data && (data.status === 401 || data.code === "pin")) ? "pin" : ((data && data.code) || "error");
+    return error;
+  }
+
+  function signAttachment(id, file, type) {
+    return postUpload({
+      action: "sign",
+      name: storedName(),
+      pin: storedPin(),
+      id: id,
+      fileName: file.name,
+      contentType: type,
+      size: file.size,
+    }).then(function (data) {
+      if (!data || data.ok === false) throw uploadFailure(data);
+      return data;
+    });
+  }
+
+  function forgetAttachment(path) {
+    if (!path || !uploadApiUrl()) return;
+    postUpload({ action: "remove", name: storedName(), pin: storedPin(), path: path }).catch(function () {});
+  }
+
+  function putFile(url, file, type, onProgress) {
+    return new Promise(function (resolve, reject) {
+      var xhr = new XMLHttpRequest();
+      xhr.open("PUT", url);
+      xhr.setRequestHeader("Content-Type", type);
+      xhr.setRequestHeader("x-upsert", "false");
+      xhr.upload.onprogress = function (event) {
+        if (event.lengthComputable && onProgress) onProgress(event.loaded / event.total);
+      };
+      xhr.onload = function () {
+        if (xhr.status >= 200 && xhr.status < 300) resolve();
+        else reject(uploadHttpError(xhr));
+      };
+      xhr.onerror = function () { reject(new Error("Sem conexão para enviar o anexo.")); };
+      xhr.ontimeout = function () { reject(new Error("O envio do anexo demorou demais.")); };
+      xhr.timeout = 15 * 60 * 1000;
+      xhr.send(file);
+    });
+  }
+
+  function uploadHttpError(xhr) {
+    var text = xhr.responseText || "";
+    if (xhr.status === 413 || /payload too large/i.test(text)) return new Error("Arquivo maior que 50 MB.");
+    if (/invalid_mime_type/i.test(text)) return new Error("Envie foto, PDF ou vídeo.");
+    if (/KeyAlreadyExists/i.test(text)) {
+      var again = new Error("O envio expirou. Tente anexar de novo.");
+      again.code = "retry-sign";
+      return again;
+    }
+    return new Error("Não consegui enviar o anexo.");
+  }
+
+  function sendAttachment(id, file, type, onProgress) {
+    function once(signed) {
+      return putFile(signed.uploadUrl, file, type, onProgress).then(function () { return signed; });
+    }
+    return signAttachment(id, file, type).then(function (signed) {
+      return once(signed).catch(function (error) {
+        if (error && error.code !== "retry-sign") throw error;
+        return signAttachment(id, file, type).then(once);
+      });
+    });
+  }
+
+  function resetAttachUi() {
+    var input = $("done-file");
+    if (input) {
+      input.value = "";
+      input.accept = ATTACH_ACCEPT;
+    }
+    $("done-attach-info").hidden = true;
+    $("done-attach-name").textContent = "";
+    $("done-attach-size").textContent = "";
+    $("done-attach-progress").hidden = true;
+    $("done-attach-bar").style.width = "0%";
+    $("done-attach-pct").textContent = "0%";
+    $("done-attach-error").hidden = true;
+    $("done-attach-error").textContent = "";
+    $("done-attach-btn").disabled = false;
+    $("done-attach-clear").disabled = false;
+  }
+
+  function showAttachError(message) {
+    var node = $("done-attach-error");
+    node.hidden = !message;
+    node.textContent = message || "";
+  }
+
+  function setDoneBusy(on) {
+    $("done-yes").disabled = on;
+    $("done-no").disabled = on;
+    $("done-cancel").disabled = on;
+    $("done-attach-btn").disabled = on;
+    $("done-attach-clear").disabled = on;
+    $("done-backdrop").disabled = on;
+  }
+
+  function mergedAttachments(item) {
+    var list = [];
+    var seen = {};
+    function add(file) {
+      if (!file || !file.url || seen[file.url]) return;
+      seen[file.url] = true;
+      list.push(file);
+    }
+    (item.attachments || []).forEach(add);
+    (state.model && state.model.doneLog || []).forEach(function (entry) {
+      if (!entry || entry.id !== item.id) return;
+      (entry.attachments || []).forEach(add);
+    });
+    return list;
+  }
+
+  function attachmentCard(files) {
+    var card = el("article", "card attach-card");
+    var body = el("div", "card-main");
+    body.appendChild(el("p", "field-label", files.length === 1 ? "Anexo" : "Anexos (" + files.length + ")"));
+    files.forEach(function (file) {
+      if (file.kind === "image") {
+        var image = document.createElement("img");
+        image.className = "attach-preview";
+        image.src = file.url;
+        image.alt = file.name || "Anexo";
+        image.loading = "lazy";
+        image.addEventListener("click", function () { window.open(file.url, "_blank", "noopener"); });
+        body.appendChild(image);
+      } else if (file.kind === "video") {
+        var video = document.createElement("video");
+        video.className = "attach-video";
+        video.src = file.url;
+        video.controls = true;
+        video.preload = "metadata";
+        video.setAttribute("playsinline", "");
+        body.appendChild(video);
+      } else {
+        body.appendChild(el("p", "attach-file", "📄 " + (file.name || "Arquivo")));
+      }
+      if (file.name && (file.kind === "image" || file.kind === "video")) body.appendChild(el("p", "meta", file.name));
+      var link = document.createElement("a");
+      link.className = "btn-complete btn-download";
+      link.href = file.downloadUrl || file.url;
+      link.target = "_blank";
+      link.rel = "noopener";
+      if (file.name) link.setAttribute("download", file.name);
+      link.textContent = "Baixar anexo";
+      body.appendChild(link);
+    });
+    card.appendChild(body);
+    return card;
+  }
+
   function openDoneSheet(request) {
     return new Promise(function (resolve, reject) {
       var sheet = $("done-sheet");
       var yes = $("done-yes");
       var no = $("done-no");
       var obs = $("done-obs");
+      var input = $("done-file");
+      var picked = null;
       $("done-title").textContent = "Concluir " + (request.id || "");
       $("done-demand").textContent = request.title || "";
       obs.value = "";
-      yes.disabled = false;
-      no.disabled = false;
+      resetAttachUi();
+      setDoneBusy(false);
       yes.textContent = "Foi feita";
       no.textContent = "Não foi feita";
       sheet.hidden = false;
@@ -1859,22 +2078,138 @@
         sheet.hidden = true;
         yes.onclick = null;
         no.onclick = null;
+        input.onchange = null;
+        $("done-attach-btn").onclick = null;
+        $("done-attach-clear").onclick = null;
         $("done-backdrop").onclick = null;
         $("done-cancel").onclick = null;
         if (value) resolve(value);
         else reject(new Error("cancelado"));
       }
+      function paintPick() {
+        var info = $("done-attach-info");
+        if (!picked) {
+          info.hidden = true;
+          return;
+        }
+        $("done-attach-name").textContent = middleEllipsis(picked.file.name);
+        $("done-attach-size").textContent = formatFileSize(picked.file.size);
+        info.hidden = false;
+      }
+      input.onchange = function () {
+        var file = input.files && input.files[0];
+        showAttachError("");
+        if (!file) {
+          picked = null;
+          paintPick();
+          return;
+        }
+        var type = guessContentType(file);
+        if (!type) {
+          picked = null;
+          input.value = "";
+          paintPick();
+          showAttachError("Envie foto, PDF ou vídeo.");
+          return;
+        }
+        if (file.size > ATTACH_MAX_BYTES) {
+          picked = null;
+          input.value = "";
+          paintPick();
+          showAttachError("Arquivo maior que 50 MB. Grave o vídeo em qualidade menor ou envie um trecho.");
+          return;
+        }
+        if (!file.size) {
+          picked = null;
+          input.value = "";
+          paintPick();
+          showAttachError("Arquivo vazio.");
+          return;
+        }
+        picked = { file: file, type: type };
+        paintPick();
+      };
+      $("done-attach-btn").onclick = function () { input.click(); };
+      $("done-attach-clear").onclick = function () {
+        picked = null;
+        input.value = "";
+        showAttachError("");
+        paintPick();
+      };
+      function failAttach(error) {
+        setDoneBusy(false);
+        yes.textContent = "Foi feita";
+        no.textContent = "Não foi feita";
+        $("done-attach-progress").hidden = true;
+        showAttachError(error && error.message ? error.message : "Não consegui enviar o anexo.");
+        if (error && error.code === "pin") showToast("PIN incorreto. Entre de novo.", "err");
+      }
       function choose(done) {
-        yes.disabled = true;
-        no.disabled = true;
-        if (done) yes.textContent = "Salvando…";
-        else no.textContent = "Salvando…";
-        finish({ done: done, obs: obs.value.trim() });
+        if (settled) return;
+        var obsText = obs.value.trim();
+        if (!picked) {
+          yes.disabled = true;
+          no.disabled = true;
+          yes.textContent = "Salvando…";
+          no.textContent = "Salvando…";
+          finish({ done: done, obs: obsText, file: null });
+          return;
+        }
+        var chosen = done ? yes : no;
+        setDoneBusy(true);
+        showAttachError("");
+        $("done-attach-progress").hidden = false;
+        $("done-attach-bar").style.width = "0%";
+        $("done-attach-pct").textContent = "0%";
+        chosen.textContent = "Enviando anexo… 0%";
+        sendAttachment(request.id, picked.file, picked.type, function (ratio) {
+          var pct = Math.max(0, Math.min(100, Math.round(ratio * 100)));
+          $("done-attach-bar").style.width = pct + "%";
+          $("done-attach-pct").textContent = pct + "%";
+          chosen.textContent = "Enviando anexo… " + pct + "%";
+        }).then(function (signed) {
+          chosen.textContent = "Salvando…";
+          return callApproval({
+            action: "complete",
+            id: request.id,
+            pin: storedPin(),
+            name: storedName(),
+            comment: obsText,
+            obs: obsText,
+            done: done,
+            attachment: signed.downloadUrl,
+            attachmentName: picked.file.name,
+            attachmentType: picked.type,
+          }).then(function (result) {
+            if (result && result.code === "pin") {
+              forgetAttachment(signed.path);
+              var pinError = new Error("PIN incorreto. Entre de novo.");
+              pinError.code = "pin";
+              throw pinError;
+            }
+            if (!result || result.ok === false) {
+              forgetAttachment(signed.path);
+              var saveError = new Error((result && result.error) || "Não foi possível salvar.");
+              saveError.code = result && result.code;
+              throw saveError;
+            }
+            finish({
+              done: done,
+              obs: obsText,
+              file: picked.file,
+              saved: true,
+              missed: result.attachment === undefined,
+            });
+          });
+        }).catch(function (error) {
+          if (settled) return;
+          failAttach(error);
+        });
       }
       yes.onclick = function () { choose(true); };
       no.onclick = function () { choose(false); };
-      $("done-backdrop").onclick = function () { finish(null); };
-      $("done-cancel").onclick = function () { finish(null); };
+      $("done-backdrop").onclick = function () { if (!$("done-cancel").disabled) finish(null); };
+      $("done-cancel").onclick = function () { if (!$("done-cancel").disabled) finish(null); };
     });
   }
 
@@ -1883,6 +2218,15 @@
     try {
       form = await openDoneSheet(request);
     } catch (error) {
+      return;
+    }
+    if (form.saved) {
+      if (form.done) markCompleted(request);
+      else markNotDone(request);
+      if (form.missed) showToast("Demanda salva, mas o anexo não foi registrado na planilha. Avise o Adilson.", "err");
+      else showToast(form.done ? request.id + " concluída." : request.id + " marcada como não realizada.", "ok");
+      render();
+      await requestRefresh({ quiet: true });
       return;
     }
     state.savingId = request.id;
@@ -2467,6 +2811,8 @@
     }
     facts.appendChild(body);
     els.list.appendChild(facts);
+    var files = mergedAttachments(item);
+    if (files.length) els.list.appendChild(attachmentCard(files));
     var timeline = el("div", "timeline");
     timeline.appendChild(el("h2", "group-label", "Histórico"));
     historyOf(item).forEach(function (event) {
@@ -2604,7 +2950,7 @@
         tab: "ativas",
         detail: true,
         title: "Concluir",
-        text: "Foi feita entra nas realizadas. O crédito fica em branco para preencher depois. Não foi feita não gera crédito e sai das listas. A observação é opcional.",
+        text: "Foi feita entra nas realizadas. O crédito fica em branco para preencher depois. Não foi feita não gera crédito e sai das listas. A observação é opcional. Você pode anexar uma foto, um PDF ou um vídeo de até 50 MB como comprovante.",
         target: "#list .btn-complete",
         optional: true,
       },

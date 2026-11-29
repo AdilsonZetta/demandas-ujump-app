@@ -1,2 +1,5 @@
 [functions.ujump-push]
 verify_jwt = false
+
+[functions.ujump-upload]
+verify_jwt = false
