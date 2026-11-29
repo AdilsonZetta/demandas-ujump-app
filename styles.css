@@ -753,6 +753,9 @@ html.needs-login .ze-button,
   display: grid;
   align-items: end;
 }
+.sheet[hidden] { display: none !important; }
+.update-sheet { z-index: 40; }
+.update-panel .sheet-actions { margin-top: 22px; }
 .sheet-backdrop {
   position: absolute;
   inset: 0;

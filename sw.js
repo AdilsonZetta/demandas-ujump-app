@@ -2,7 +2,7 @@
    A planilha pública não envia CORS. O app carrega o gviz como script.
    Rede primeiro: com internet, a resposta nova segue para a página.
    Sem rede, devolve o último script confirmado e, se faltar, o modelo salvo. */
-var SHELL_CACHE = "ujump-shell-v19";
+var SHELL_CACHE = "ujump-shell-v20";
 var DATA_CACHE = "ujump-data-v1";
 var SHELL_FILES = [
   "index.html",
@@ -19,6 +19,7 @@ var SHELL_FILES = [
 ];
 
 var pendingSheets = Object.create(null);
+var ackedClients = Object.create(null);
 
 function abs(path) {
   return new URL(path, self.location).href;
@@ -53,6 +54,19 @@ self.addEventListener("install", function (event) {
   );
 });
 
+function rescueUrl(clientUrl) {
+  var url;
+  try {
+    url = new URL(clientUrl);
+  } catch (err) {
+    return "";
+  }
+  if (url.searchParams.get("shell") === SHELL_CACHE) return "";
+  url.searchParams.set("shell", SHELL_CACHE);
+  url.searchParams.set("t", String(Date.now()));
+  return url.href;
+}
+
 self.addEventListener("activate", function (event) {
   event.waitUntil(
     caches.keys().then(function (keys) {
@@ -68,8 +82,20 @@ self.addEventListener("activate", function (event) {
       return self.clients.matchAll({ type: "window", includeUncontrolled: true });
     }).then(function (list) {
       list.forEach(function (client) {
-        client.postMessage({ type: "sw-version", version: SHELL_CACHE });
+        client.postMessage({ type: "shell-update", version: SHELL_CACHE });
       });
+      return new Promise(function (resolve) {
+        setTimeout(resolve, 900);
+      });
+    }).then(function () {
+      return self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    }).then(function (list) {
+      return Promise.all(list.map(function (client) {
+        if (ackedClients[client.id]) return undefined;
+        var next = rescueUrl(client.url);
+        if (!next || typeof client.navigate !== "function") return undefined;
+        return client.navigate(next).catch(function () { return undefined; });
+      }));
     })
   );
 });
@@ -115,8 +141,11 @@ function networkFirstShell(request) {
   return network.then(function (fresh) {
     if (fresh && fresh.ok && fresh.type === "basic" && !fresh.redirected) {
       var copy = fresh.clone();
+      var cleanUrl = new URL(request.url);
+      cleanUrl.searchParams.delete("t");
+      cleanUrl.searchParams.delete("shell");
       caches.open(SHELL_CACHE).then(function (cache) {
-        return cache.put(request, copy);
+        return cache.put(cleanUrl.toString(), copy);
       });
     }
     return fresh;
@@ -135,6 +164,14 @@ self.addEventListener("fetch", function (event) {
   var url = new URL(event.request.url);
   if (event.request.method !== "GET") return;
   if (url.pathname.endsWith("/sw.js")) return;
+  if (url.pathname.endsWith("/version.json")) {
+    event.respondWith(
+      fetch(event.request.url, { cache: "no-store", credentials: "same-origin", redirect: "follow" }).catch(function () {
+        return new Response("", { status: 504, statusText: "Offline" });
+      })
+    );
+    return;
+  }
   if (url.pathname.endsWith("/offline-model.json")) {
     event.respondWith(
       caches.open(DATA_CACHE).then(function (cache) {
@@ -225,6 +262,14 @@ self.addEventListener("notificationclick", function (event) {
 
 self.addEventListener("message", function (event) {
   var data = event.data || {};
+  if (data.type === "shell-ack" && event.source) {
+    ackedClients[event.source.id] = true;
+    return;
+  }
+  if (data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+    return;
+  }
   if (data.type === "commit-sheet") {
     var pending = pendingSheets[data.sheet || ""];
     delete pendingSheets[data.sheet || ""];

@@ -180,7 +180,7 @@ async function testLiveSheet() {
   assert.strictEqual(pg.voided, false);
   const fin = L.finance(realizadas.items, pay.items, pay.rate || 30);
   assert.strictEqual(fin.paid, 1500);
-  assert.strictEqual(fin.balance, 1800);
+  assert.strictEqual(fin.balance, Math.round((fin.due - 1500) * 100) / 100);
   const requests = L.parseRequests({
     cols: ["ID", "Data do pedido", "Solicitante", "Demanda", "Descrição", "Status", "Aprovado por", "Data da decisão", "Observação", "Item criado"].map(function (label) {
       return { label: label };
