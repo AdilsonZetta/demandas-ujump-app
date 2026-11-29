@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v24";
+  var SHELL_VERSION = "ujump-shell-v25";
   var ATTACH_MAX_BYTES = 50 * 1024 * 1024;
   var ATTACH_ACCEPT = "image/*,application/pdf,video/*";
   var logic = window.UjumpLogic;
@@ -3310,6 +3310,20 @@
     });
   }
 
+  function clearShownNotifications() {
+    if (!("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.ready.then(function (registration) {
+      if (!registration.getNotifications) return [];
+      return registration.getNotifications();
+    }).then(function (list) {
+      (list || []).forEach(function (note) { note.close(); });
+    }).catch(function () {});
+    var badge = navigator.clearAppBadge || navigator.setAppBadge;
+    if (!badge) return;
+    var done = navigator.clearAppBadge ? navigator.clearAppBadge() : navigator.setAppBadge(0);
+    if (done && done.catch) done.catch(function () {});
+  }
+
   function onReturn() {
     if (document.visibilityState && document.visibilityState !== "visible") {
       clearTimeout(pollTimer);
@@ -3328,6 +3342,7 @@
         window.scrollTo(0, scrollY);
       }
     });
+    clearShownNotifications();
     if (state.session) requestRefresh({ quiet: true });
     beginUpdateCheck();
     scheduleUpdateChecks();
@@ -3731,6 +3746,7 @@
   async function start() {
     state.session = readSession();
     state.arrivedWith = arrivedVersion();
+    clearShownNotifications();
     if (state.session) restoreView();
     beginSplash();
     els = {

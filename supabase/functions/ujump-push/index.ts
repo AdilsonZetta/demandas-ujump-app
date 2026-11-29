@@ -165,7 +165,7 @@ Deno.serve(async (request) => {
       title: String(body.title || "Demandas").slice(0, 80),
       body: String(body.body || "").slice(0, 180),
       url: String(body.url || "?tab=ativas").slice(0, 200),
-      tag: String(body.tag || "ujump").slice(0, 40),
+      ...(body.tag ? { tag: String(body.tag).slice(0, 40) } : {}),
     });
     let sent = 0;
     let failed = 0;
