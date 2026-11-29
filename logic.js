@@ -242,6 +242,8 @@
     var registeredCol = columnIndex(headers, function (label) {
       return label === "registro" || label.indexOf("registro") === 0;
     });
+    if (dueCol < 0 && statusCol >= 0) dueCol = statusCol + 1;
+    if (registeredCol < 0 && nextCol >= 0) registeredCol = nextCol + 1;
     var idCol = columnIndex(headers, function (label) {
       return isIdHeader(label);
     }, { allowLong: true });
@@ -429,6 +431,8 @@
     var statusCol = col(function (label) { return label === "status" || label.indexOf("status ") === 0; });
     var byCol = col(function (label) { return label.indexOf("aprovado por") !== -1; });
     var decisionCol = col(function (label) { return label.indexOf("data da decisao") !== -1; });
+    if (askedCol < 0 && idCol >= 0) askedCol = idCol + 1;
+    if (decisionCol < 0 && byCol >= 0) decisionCol = byCol + 1;
     var noteCol = col(function (label) { return label.indexOf("observacao") !== -1; });
     var createdCol = col(function (label) { return label.indexOf("item criado") !== -1; });
     var items = [];
@@ -612,9 +616,8 @@
     for (var i = 0; i < matrix.length; i++) {
       var labels = matrix[i].map(fold);
       var hasId = labels.indexOf("id") !== -1;
-      var hasValor = labels.some(function (label) { return label === "valor"; });
       var hasPerson = labels.some(function (label) { return label.indexOf("lancado") !== -1; });
-      if (hasId && hasValor && hasPerson) {
+      if (hasId && hasPerson) {
         headerIndex = i;
         break;
       }
@@ -622,8 +625,13 @@
     if (headerIndex < 0) return { items: [], headerFound: false, rate: rate };
     var headers = matrix[headerIndex];
     var idCol = columnIndex(headers, function (label) { return label === "id"; }, { allowLong: true });
+    if (idCol < 0) return { items: [], headerFound: false, rate: rate };
+    // gviz types Data as date and Valor as number, then drops those header
+    // strings. The sheet layout stays ID, Data, Valor, Lançado por.
     var dateCol = columnIndex(headers, function (label) { return label === "data" || label.indexOf("data") === 0; });
     var amountCol = columnIndex(headers, function (label) { return label === "valor"; });
+    if (dateCol < 0) dateCol = idCol + 1;
+    if (amountCol < 0) amountCol = idCol + 2;
     var personCol = columnIndex(headers, function (label) { return label.indexOf("lancado") !== -1; });
     var noteCol = columnIndex(headers, function (label) { return label.indexOf("observ") !== -1; });
     var statusCol = columnIndex(headers, function (label) { return label === "status" || label.indexOf("status") === 0; });
@@ -670,6 +678,8 @@
     var idCol = columnIndex(headers, function (label) { return label === "id"; }, { allowLong: true });
     var detailCol = columnIndex(headers, function (label) { return label.indexOf("detalhe") !== -1; });
     var amountCol = columnIndex(headers, function (label) { return label === "valor"; });
+    if (whenCol < 0) whenCol = 0;
+    if (amountCol < 0) amountCol = detailCol >= 0 ? detailCol + 1 : 5;
     var items = [];
     for (var r = headerIndex + 1; r < matrix.length; r++) {
       var row = matrix[r];
