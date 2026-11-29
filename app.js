@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v22";
+  var SHELL_VERSION = "ujump-shell-v23";
   var logic = window.UjumpLogic;
 
   var state = {
@@ -2357,9 +2357,16 @@
     paintPinDots();
   }
 
+  function nameRequired(result) {
+    var code = result && result.code ? String(result.code) : "";
+    if (code === "name" || code === "nome") return true;
+    var message = (result && (result.error || result.message)) || "";
+    return /informe o nome|nome obrigat|precisa do nome|pede o nome|falta o nome/i.test(message);
+  }
+
   function loginMessage(result) {
     var message = (result && (result.error || result.message)) || "";
-    if (/nome/i.test(message)) return "O script publicado ainda pede o nome. Atualize o Code.gs e publique de novo.";
+    if (nameRequired(result)) return "O script publicado ainda pede o nome. Atualize o Code.gs e publique de novo.";
     if ((result && result.code === "pin") || /pin incorreto/i.test(message)) return "PIN incorreto, digite novamente";
     if (!message && result && result.ok === false) return "PIN incorreto, digite novamente";
     return message || "Não entrou";
@@ -2369,10 +2376,6 @@
     if (state.loginBusy) return;
     if (!pin) {
       shakePin("Informe o PIN");
-      return;
-    }
-    if (state.scriptVersion && state.scriptVersion.indexOf("pin-only") === -1) {
-      shakePin("O script publicado ainda pede o nome. Atualize o Code.gs e publique de novo.");
       return;
     }
     state.loginBusy = true;
