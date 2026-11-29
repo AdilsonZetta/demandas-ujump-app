@@ -2,7 +2,7 @@
    A planilha pública não envia CORS. O app carrega o gviz como script.
    Rede primeiro: com internet, a resposta nova segue para a página.
    Sem rede, devolve o último script confirmado e, se faltar, o modelo salvo. */
-var SHELL_CACHE = "ujump-shell-v18";
+var SHELL_CACHE = "ujump-shell-v19";
 var DATA_CACHE = "ujump-data-v1";
 var SHELL_FILES = [
   "index.html",
@@ -41,7 +41,7 @@ self.addEventListener("install", function (event) {
       return Promise.all(
         SHELL_FILES.map(function (path) {
           var url = abs(path);
-          return fetch(url, { cache: "no-cache" }).then(function (response) {
+          return fetch(url, { cache: "reload" }).then(function (response) {
             if (!response.ok) throw new Error("Falha ao pré-carregar " + path);
             return cache.put(url, response);
           });
@@ -101,13 +101,22 @@ function isShellPath(url) {
   return url.pathname.indexOf(shellPrefix) === 0;
 }
 
+function shellNeedsReload(request, url) {
+  if (request.mode === "navigate" || request.destination === "document") return true;
+  if (request.destination === "script" || request.destination === "style") return true;
+  return /\.(html|js|css|webmanifest)$/.test(url.pathname) || /\/$/.test(url.pathname);
+}
+
 function networkFirstShell(request) {
-  var cacheRequest = request;
-  return fetch(request).then(function (fresh) {
-    if (fresh && fresh.ok && !fresh.redirected) {
+  var url = new URL(request.url);
+  var network = shellNeedsReload(request, url)
+    ? fetch(request.url, { cache: "reload", credentials: "same-origin", redirect: "follow" })
+    : fetch(request);
+  return network.then(function (fresh) {
+    if (fresh && fresh.ok && fresh.type === "basic" && !fresh.redirected) {
       var copy = fresh.clone();
       caches.open(SHELL_CACHE).then(function (cache) {
-        return cache.put(cacheRequest, copy);
+        return cache.put(request, copy);
       });
     }
     return fresh;

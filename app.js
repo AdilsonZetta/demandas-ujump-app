@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v18";
+  var SHELL_VERSION = "ujump-shell-v19";
   var logic = window.UjumpLogic;
 
   var state = {
@@ -633,6 +633,7 @@
       button.textContent = pair[1];
       button.addEventListener("click", function () {
         state.activity = pair[0];
+        rememberView();
         renderAtividade();
       });
       pills.appendChild(button);
@@ -1137,42 +1138,143 @@
     setTimeout(maybeApplyUpdate, 0);
   }
 
-  function isSheetOpen() {
-    var sheet = $("sheet");
-    var ze = $("ze-sheet");
-    var done = $("done-sheet");
-    return !!((sheet && !sheet.hidden) || (ze && !ze.hidden) || (done && !done.hidden));
+  var VIEW_KEY = "ujump-view";
+  var SW_APPLIED_KEY = "ujump-sw-applied";
+  var UPDATE_TOAST_KEY = "ujump-updated-toast";
+  var updateWatch = null;
+
+  function rememberView() {
+    try {
+      sessionStorage.setItem(VIEW_KEY, JSON.stringify({
+        filter: state.filter,
+        urgency: state.urgency,
+        activity: state.activity,
+        query: state.query,
+        detailId: state.detailId,
+      }));
+    } catch (e) { /* ignore */ }
   }
 
-  function paintUpdating(show) {
-    var note = $("app-update");
-    if (note) note.hidden = !show;
+  function restoreView() {
+    try {
+      var saved = JSON.parse(sessionStorage.getItem(VIEW_KEY) || "null");
+      if (!saved || typeof saved !== "object") return;
+      var tabs = ["ativas", "aprovar", "concluidas", "financeiro", "atividade", "resumo"];
+      if (tabs.indexOf(saved.filter) !== -1) state.filter = saved.filter;
+      if (typeof saved.urgency === "string") state.urgency = saved.urgency;
+      if (typeof saved.activity === "string") state.activity = saved.activity;
+      if (typeof saved.query === "string") state.query = saved.query;
+      if (typeof saved.detailId === "string") state.detailId = saved.detailId;
+    } catch (e) { /* ignore */ }
   }
 
-  function applySwUpdate(version) {
-    if (!version || version === SHELL_VERSION) return;
-    var applied = "";
-    try { applied = sessionStorage.getItem("ujump-sw-applied") || ""; } catch (e) { applied = ""; }
-    if (applied === version) return;
-    try { sessionStorage.setItem("ujump-sw-applied", version); } catch (e) { /* ignore */ }
+  function syncTabs() {
+    document.querySelectorAll("[data-filter]").forEach(function (button) {
+      var selected = button.getAttribute("data-filter") === state.filter;
+      button.setAttribute("aria-selected", selected ? "true" : "false");
+      button.tabIndex = selected ? 0 : -1;
+    });
+  }
+
+  function elementShown(id) {
+    var node = $(id);
+    return !!(node && !node.hidden);
+  }
+
+  function isTyping() {
+    var el = document.activeElement;
+    if (!el || el === document.body || el === document.documentElement) return false;
+    var tag = String(el.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select") return true;
+    return !!el.isContentEditable;
+  }
+
+  function updateIsSafe() {
+    if (state.savingId || state.payLock || state.zeBusy || state.loginBusy) return false;
+    if (state.loginPin) return false;
+    if (!state.session || state.view === "login") return false;
+    if (elementShown("sheet") || elementShown("ze-sheet") || elementShown("done-sheet")) return false;
+    if (elementShown("pay-modal") || elementShown("swipe-layer")) return false;
+    if (isTyping()) return false;
+    return true;
+  }
+
+  function appliedSwVersion() {
+    try { return sessionStorage.getItem(SW_APPLIED_KEY) || ""; } catch (e) { return ""; }
+  }
+
+  function reloadForUpdate() {
+    if (state.reloading) return;
+    var version = state.pendingSwVersion || "";
+    if ((version && (version === SHELL_VERSION || appliedSwVersion() === version)) || (!version && appliedSwVersion() === "pending")) {
+      state.updateReady = false;
+      return;
+    }
+    state.reloading = true;
     state.updateReady = false;
-    if (!state.session) {
-      window.location.reload();
-      return;
-    }
-    if (state.savingId || isSheetOpen()) {
-      state.updateReady = true;
-      state.pendingSwVersion = version;
-      paintUpdating(true);
-      return;
-    }
-    paintUpdating(true);
+    rememberView();
+    try {
+      sessionStorage.setItem(SW_APPLIED_KEY, version || "pending");
+      sessionStorage.setItem(UPDATE_TOAST_KEY, "1");
+    } catch (e) { /* ignore */ }
     window.location.reload();
   }
 
+  function armUpdateWatch() {
+    if (updateWatch) return;
+    updateWatch = setInterval(function () {
+      if (!state.updateReady) {
+        clearInterval(updateWatch);
+        updateWatch = null;
+        return;
+      }
+      maybeApplyUpdate();
+    }, 400);
+  }
+
   function maybeApplyUpdate() {
-    if (!state.updateReady || !state.pendingSwVersion) return;
-    applySwUpdate(state.pendingSwVersion);
+    if (!state.updateReady || state.reloading) return;
+    if (document.visibilityState === "hidden") {
+      if (state.updateDeferred) reloadForUpdate();
+      else state.updateOnShow = true;
+      return;
+    }
+    if (!updateIsSafe()) {
+      state.updateDeferred = true;
+      armUpdateWatch();
+      return;
+    }
+    reloadForUpdate();
+  }
+
+  function noteSwVersion(version) {
+    if (!version) return;
+    state.pendingSwVersion = version;
+    if (version === SHELL_VERSION) {
+      state.updateReady = false;
+      return;
+    }
+    if (appliedSwVersion() === version) return;
+    state.updateReady = true;
+    armUpdateWatch();
+    maybeApplyUpdate();
+  }
+
+  function onUpdateVisibility() {
+    if (!state.updateReady || state.reloading) return;
+    if (document.visibilityState === "hidden") {
+      if (state.updateDeferred) reloadForUpdate();
+      return;
+    }
+    if (state.updateOnShow || state.updateDeferred) reloadForUpdate();
+  }
+
+  function showPendingUpdateToast() {
+    var flag = "";
+    try { flag = sessionStorage.getItem(UPDATE_TOAST_KEY) || ""; } catch (e) { flag = ""; }
+    if (flag !== "1") return;
+    try { sessionStorage.removeItem(UPDATE_TOAST_KEY); } catch (e) { /* ignore */ }
+    setTimeout(function () { showToast("App atualizado"); }, 350);
   }
 
   function watchInstallingWorker(registration) {
@@ -1204,9 +1306,29 @@
 
   function watchServiceWorker() {
     if (!("serviceWorker" in navigator)) return;
+    var hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange", function () {
+      if (!hadController) {
+        hadController = true;
+        return;
+      }
+      state.updateReady = true;
+      armUpdateWatch();
+      setTimeout(function () {
+        if (state.reloading) return;
+        if (state.pendingSwVersion && state.pendingSwVersion === SHELL_VERSION) {
+          state.updateReady = false;
+          return;
+        }
+        if (state.pendingSwVersion && appliedSwVersion() === state.pendingSwVersion) return;
+        state.updateReady = true;
+        if (!state.pendingSwVersion) state.pendingSwVersion = "pending";
+        maybeApplyUpdate();
+      }, 400);
+    });
     navigator.serviceWorker.addEventListener("message", function (event) {
       var data = event.data || {};
-      if (data.type === "sw-version") applySwUpdate(data.version);
+      if (data.type === "sw-version") noteSwVersion(data.version);
     });
   }
 
@@ -1911,6 +2033,7 @@
       button.addEventListener("click", function () {
         state.urgency = state.urgency === pair[0] ? "" : pair[0];
         state.revealChip = true;
+        rememberView();
         renderList();
       });
       bar.appendChild(button);
@@ -2055,6 +2178,7 @@
   function openDetail(id) {
     state.detailId = id;
     state.view = "";
+    rememberView();
     render();
   }
 
@@ -2079,6 +2203,7 @@
     if (dots) dots.classList.toggle("is-wait", on);
     if (pad) pad.classList.toggle("is-off", on);
     if (status) status.textContent = on ? "Entrando…" : "";
+    if (!on) setTimeout(maybeApplyUpdate, 0);
   }
 
   function warmLogin() {
@@ -2449,6 +2574,7 @@
     state.filter = filter;
     state.view = "";
     state.detailId = "";
+    rememberView();
     document.querySelectorAll("[data-filter]").forEach(function (button) {
       var selected = button.getAttribute("data-filter") === filter;
       button.setAttribute("aria-selected", selected ? "true" : "false");
@@ -2460,9 +2586,10 @@
   function enableServiceWorker() {
     if (!("serviceWorker" in navigator)) return Promise.resolve();
     watchServiceWorker();
-    return navigator.serviceWorker.register("sw.js").then(function (registration) {
+    return navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (registration) {
       swRegistration = registration;
       watchInstallingWorker(registration);
+      checkForAppUpdate();
       scheduleUpdateChecks();
       return navigator.serviceWorker.ready;
     }).then(function () {
@@ -2735,6 +2862,7 @@
   function closeZe() {
     var sheet = $("ze-sheet");
     if (sheet) sheet.hidden = true;
+    setTimeout(maybeApplyUpdate, 0);
   }
 
   function sendZeQuestion(text) {
@@ -2766,7 +2894,10 @@
       $("pay-pill").classList.add("is-done");
       confirmPay();
     });
-    $("pay-close").addEventListener("click", function () { $("pay-modal").hidden = true; });
+    $("pay-close").addEventListener("click", function () {
+      $("pay-modal").hidden = true;
+      setTimeout(maybeApplyUpdate, 0);
+    });
     document.querySelectorAll("#pay-modal .pay-pills [data-cents]").forEach(function (button) {
       button.addEventListener("click", function () {
         setPayCents(Number(button.getAttribute("data-cents")));
@@ -2801,8 +2932,13 @@
     });
     els.q.addEventListener("input", function () {
       state.query = els.q.value;
+      rememberView();
       if (state.model) renderList();
     });
+    document.addEventListener("focusout", function () {
+      setTimeout(maybeApplyUpdate, 0);
+    });
+    document.addEventListener("visibilitychange", onUpdateVisibility);
     document.querySelectorAll("[data-filter]").forEach(function (button) {
       button.addEventListener("click", function () {
         selectFilter(button.getAttribute("data-filter"));
@@ -2884,6 +3020,7 @@
 
   async function start() {
     state.session = readSession();
+    if (state.session) restoreView();
     beginSplash();
     els = {
       refresh: $("refresh"),
@@ -2905,9 +3042,13 @@
       tabs: document.querySelector(".tabbar"),
     };
     bind();
+    syncTabs();
+    if (els.q) els.q.value = state.query || "";
+    showPendingUpdateToast();
     syncZeButton();
     if (state.session) {
-      openLinkedDemand(location.search);
+      var link = new URLSearchParams(location.search);
+      if (link.get("tab") || link.get("id")) openLinkedDemand(location.search);
       showSkeleton();
     } else {
       state.pendingLink = location.search || "";
