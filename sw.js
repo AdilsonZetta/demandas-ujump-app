@@ -2,7 +2,7 @@
    A planilha pública não envia CORS. O app carrega o gviz como script.
    Rede primeiro: com internet, a resposta nova segue para a página.
    Sem rede, devolve o último script confirmado e, se faltar, o modelo salvo. */
-var SHELL_CACHE = "ujump-shell-v21";
+var SHELL_CACHE = "ujump-shell-v22";
 var DATA_CACHE = "ujump-data-v1";
 var SHELL_FILES = [
   "index.html",
@@ -41,10 +41,10 @@ self.addEventListener("install", function (event) {
     caches.open(SHELL_CACHE).then(function (cache) {
       return Promise.all(
         SHELL_FILES.map(function (path) {
-          var url = abs(path);
-          return fetch(url, { cache: "reload" }).then(function (response) {
+          var url = abs(path) + "?v=" + encodeURIComponent(SHELL_CACHE);
+          return fetch(url, { cache: "no-store" }).then(function (response) {
             if (!response.ok) throw new Error("Falha ao pré-carregar " + path);
-            return cache.put(url, response);
+            return cache.put(abs(path), response);
           });
         })
       );
@@ -61,9 +61,10 @@ function rescueUrl(clientUrl) {
   } catch (err) {
     return "";
   }
-  if (url.searchParams.get("shell") === SHELL_CACHE) return "";
+  if (url.searchParams.get("shell") === SHELL_CACHE || url.searchParams.get("v") === SHELL_CACHE) return "";
   url.searchParams.set("shell", SHELL_CACHE);
-  url.searchParams.set("t", String(Date.now()));
+  url.searchParams.set("v", SHELL_CACHE);
+  url.searchParams.delete("t");
   return url.href;
 }
 
@@ -81,17 +82,22 @@ self.addEventListener("activate", function (event) {
     }).then(function () {
       return self.clients.matchAll({ type: "window", includeUncontrolled: true });
     }).then(function (list) {
+      var watched = list.map(function (client) { return client.id; });
       list.forEach(function (client) {
         client.postMessage({ type: "shell-update", version: SHELL_CACHE });
       });
       return new Promise(function (resolve) {
         setTimeout(resolve, 900);
+      }).then(function () {
+        return watched;
       });
-    }).then(function () {
-      return self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    }).then(function (list) {
-      return Promise.all(list.map(function (client) {
-        if (ackedClients[client.id]) return undefined;
+    }).then(function (watched) {
+      return self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (list) {
+        return { watched: watched, list: list };
+      });
+    }).then(function (snap) {
+      return Promise.all(snap.list.map(function (client) {
+        if (snap.watched.indexOf(client.id) === -1 || ackedClients[client.id]) return undefined;
         var next = rescueUrl(client.url);
         if (!next || typeof client.navigate !== "function") return undefined;
         return client.navigate(next).catch(function () { return undefined; });
@@ -133,25 +139,38 @@ function shellNeedsReload(request, url) {
   return /\.(html|js|css|webmanifest)$/.test(url.pathname) || /\/$/.test(url.pathname);
 }
 
+function shellNetworkUrl(requestUrl) {
+  var url = new URL(requestUrl);
+  url.searchParams.delete("t");
+  url.searchParams.delete("shell");
+  if (!url.searchParams.get("v")) url.searchParams.set("v", SHELL_CACHE);
+  return url.toString();
+}
+
+function shellCacheUrl(requestUrl) {
+  var url = new URL(requestUrl);
+  url.search = "";
+  url.hash = "";
+  return url.toString();
+}
+
 function networkFirstShell(request) {
   var url = new URL(request.url);
-  var network = shellNeedsReload(request, url)
-    ? fetch(request.url, { cache: "reload", credentials: "same-origin", redirect: "follow" })
+  var freshRequest = shellNeedsReload(request, url);
+  var network = freshRequest
+    ? fetch(shellNetworkUrl(request.url), { cache: "no-store", credentials: "same-origin", redirect: "follow" })
     : fetch(request);
   return network.then(function (fresh) {
     if (fresh && fresh.ok && fresh.type === "basic" && !fresh.redirected) {
       var copy = fresh.clone();
-      var cleanUrl = new URL(request.url);
-      cleanUrl.searchParams.delete("t");
-      cleanUrl.searchParams.delete("shell");
       caches.open(SHELL_CACHE).then(function (cache) {
-        return cache.put(cleanUrl.toString(), copy);
+        return cache.put(shellCacheUrl(request.url), copy);
       });
     }
     return fresh;
   }).catch(function () {
     return caches.open(SHELL_CACHE).then(function (cache) {
-      return cache.match(request).then(function (cached) {
+      return cache.match(shellCacheUrl(request.url)).then(function (cached) {
         if (cached) return cached;
         if (request.mode === "navigate") return cache.match(abs("index.html"));
         return new Response("", { status: 504, statusText: "Offline" });
