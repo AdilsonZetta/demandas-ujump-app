@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v19";
+  var SHELL_VERSION = "ujump-shell-v20";
   var logic = window.UjumpLogic;
 
   var state = {
@@ -776,18 +776,15 @@
         try { localStorage.removeItem("ujump-approval-pin"); } catch (e) { /* ignore */ }
         showToast("PIN incorreto. Tente de novo.", "err");
         state.savingId = "";
-        maybeApplyUpdate();
         return;
       }
       if (!result || result.ok === false) throw new Error((result && result.error) || "Não foi possível salvar.");
       if (action !== "payment") showToast(item.id + " estornado", "ok");
       state.savingId = "";
-      maybeApplyUpdate();
       await requestRefresh({ quiet: true });
       return true;
     } catch (error) {
       state.savingId = "";
-      maybeApplyUpdate();
       showToast(error && error.message ? error.message : "Não foi possível salvar.", "err");
       return false;
     }
@@ -1135,13 +1132,9 @@
     var sheet = $("sheet");
     sheet.classList.remove("is-open");
     sheet.hidden = true;
-    setTimeout(maybeApplyUpdate, 0);
   }
 
   var VIEW_KEY = "ujump-view";
-  var SW_APPLIED_KEY = "ujump-sw-applied";
-  var UPDATE_TOAST_KEY = "ujump-updated-toast";
-  var updateWatch = null;
 
   function rememberView() {
     try {
@@ -1176,105 +1169,92 @@
     });
   }
 
-  function elementShown(id) {
-    var node = $(id);
-    return !!(node && !node.hidden);
-  }
-
-  function isTyping() {
-    var el = document.activeElement;
-    if (!el || el === document.body || el === document.documentElement) return false;
-    var tag = String(el.tagName || "").toLowerCase();
-    if (tag === "input" || tag === "textarea" || tag === "select") return true;
-    return !!el.isContentEditable;
-  }
-
-  function updateIsSafe() {
-    if (state.savingId || state.payLock || state.zeBusy || state.loginBusy) return false;
-    if (state.loginPin) return false;
-    if (!state.session || state.view === "login") return false;
-    if (elementShown("sheet") || elementShown("ze-sheet") || elementShown("done-sheet")) return false;
-    if (elementShown("pay-modal") || elementShown("swipe-layer")) return false;
-    if (isTyping()) return false;
-    return true;
-  }
-
-  function appliedSwVersion() {
-    try { return sessionStorage.getItem(SW_APPLIED_KEY) || ""; } catch (e) { return ""; }
-  }
-
-  function reloadForUpdate() {
-    if (state.reloading) return;
-    var version = state.pendingSwVersion || "";
-    if ((version && (version === SHELL_VERSION || appliedSwVersion() === version)) || (!version && appliedSwVersion() === "pending")) {
-      state.updateReady = false;
-      return;
-    }
-    state.reloading = true;
-    state.updateReady = false;
-    rememberView();
+  function stripUpdateParams() {
     try {
-      sessionStorage.setItem(SW_APPLIED_KEY, version || "pending");
-      sessionStorage.setItem(UPDATE_TOAST_KEY, "1");
+      var url = new URL(location.href);
+      if (!url.searchParams.has("shell") && !url.searchParams.has("t")) return;
+      url.searchParams.delete("shell");
+      url.searchParams.delete("t");
+      history.replaceState(null, "", url.pathname + url.search + url.hash);
     } catch (e) { /* ignore */ }
-    window.location.reload();
   }
 
-  function armUpdateWatch() {
-    if (updateWatch) return;
-    updateWatch = setInterval(function () {
-      if (!state.updateReady) {
-        clearInterval(updateWatch);
-        updateWatch = null;
-        return;
-      }
-      maybeApplyUpdate();
-    }, 400);
+  function showUpdatePrompt() {
+    var sheet = $("update-sheet");
+    if (!sheet || state.applyingUpdate) return;
+    sheet.hidden = false;
   }
 
-  function maybeApplyUpdate() {
-    if (!state.updateReady || state.reloading) return;
-    if (document.visibilityState === "hidden") {
-      if (state.updateDeferred) reloadForUpdate();
-      else state.updateOnShow = true;
+  function hideUpdatePrompt() {
+    var sheet = $("update-sheet");
+    if (sheet) sheet.hidden = true;
+  }
+
+  function dismissUpdatePrompt() {
+    state.updateDismissed = true;
+    hideUpdatePrompt();
+  }
+
+  function ackShellUpdate() {
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.controller.postMessage({ type: "shell-ack" });
+    }
+  }
+
+  function noteRemoteVersion(version) {
+    if (!version || version === SHELL_VERSION) {
+      state.remoteVersion = "";
+      if (version === SHELL_VERSION) hideUpdatePrompt();
       return;
     }
-    if (!updateIsSafe()) {
-      state.updateDeferred = true;
-      armUpdateWatch();
-      return;
-    }
-    reloadForUpdate();
+    state.remoteVersion = version;
+    if (!state.updateDismissed) showUpdatePrompt();
   }
 
-  function noteSwVersion(version) {
-    if (!version) return;
-    state.pendingSwVersion = version;
-    if (version === SHELL_VERSION) {
-      state.updateReady = false;
-      return;
-    }
-    if (appliedSwVersion() === version) return;
-    state.updateReady = true;
-    armUpdateWatch();
-    maybeApplyUpdate();
+  function checkRemoteVersion() {
+    var url = new URL("version.json", document.baseURI);
+    url.searchParams.set("t", String(Date.now()));
+    return fetch(url.toString(), { cache: "no-store", credentials: "same-origin" }).then(function (response) {
+      if (!response.ok) return null;
+      return response.json();
+    }).then(function (data) {
+      noteRemoteVersion(data && data.version);
+    }).catch(function () { /* sem rede */ });
   }
 
-  function onUpdateVisibility() {
-    if (!state.updateReady || state.reloading) return;
-    if (document.visibilityState === "hidden") {
-      if (state.updateDeferred) reloadForUpdate();
-      return;
-    }
-    if (state.updateOnShow || state.updateDeferred) reloadForUpdate();
+  function beginUpdateCheck() {
+    state.updateDismissed = false;
+    checkForAppUpdate();
+    checkRemoteVersion();
   }
 
-  function showPendingUpdateToast() {
-    var flag = "";
-    try { flag = sessionStorage.getItem(UPDATE_TOAST_KEY) || ""; } catch (e) { flag = ""; }
-    if (flag !== "1") return;
-    try { sessionStorage.removeItem(UPDATE_TOAST_KEY); } catch (e) { /* ignore */ }
-    setTimeout(function () { showToast("App atualizado"); }, 350);
+  function clearShellCaches() {
+    if (!window.caches || !caches.keys) return Promise.resolve();
+    return caches.keys().then(function (keys) {
+      return Promise.all(keys.map(function (key) {
+        if (key === DATA_CACHE) return undefined;
+        return caches.delete(key);
+      }));
+    }).catch(function () { return undefined; });
+  }
+
+  function applyPublishedUpdate() {
+    if (state.applyingUpdate) return;
+    state.applyingUpdate = true;
+    var button = $("update-now");
+    if (button) button.textContent = "Atualizando…";
+    rememberView();
+    var waiting = swRegistration && swRegistration.waiting;
+    if (waiting) waiting.postMessage({ type: "SKIP_WAITING" });
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.controller.postMessage({ type: "SKIP_WAITING" });
+    }
+    clearShellCaches().then(function () {
+      var url = new URL(location.href);
+      url.searchParams.delete("shell");
+      url.searchParams.set("t", String(Date.now()));
+      window.location.replace(url.toString());
+    });
   }
 
   function watchInstallingWorker(registration) {
@@ -1283,8 +1263,8 @@
       var worker = registration.installing;
       if (!worker || !navigator.serviceWorker.controller) return;
       worker.addEventListener("statechange", function () {
-        if (worker.state !== "installed") return;
-        state.swUpdatePending = true;
+        if (worker.state !== "installed" && worker.state !== "activated") return;
+        if (navigator.serviceWorker.controller) checkRemoteVersion();
       });
     });
   }
@@ -1297,38 +1277,20 @@
   function scheduleUpdateChecks() {
     clearInterval(updateTimer);
     updateTimer = null;
-    if (document.hidden || !swRegistration) return;
+    if (document.hidden) return;
     updateTimer = setInterval(function () {
       if (document.hidden) return;
-      checkForAppUpdate();
+      beginUpdateCheck();
     }, UPDATE_MS);
   }
 
   function watchServiceWorker() {
     if (!("serviceWorker" in navigator)) return;
-    var hadController = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.addEventListener("controllerchange", function () {
-      if (!hadController) {
-        hadController = true;
-        return;
-      }
-      state.updateReady = true;
-      armUpdateWatch();
-      setTimeout(function () {
-        if (state.reloading) return;
-        if (state.pendingSwVersion && state.pendingSwVersion === SHELL_VERSION) {
-          state.updateReady = false;
-          return;
-        }
-        if (state.pendingSwVersion && appliedSwVersion() === state.pendingSwVersion) return;
-        state.updateReady = true;
-        if (!state.pendingSwVersion) state.pendingSwVersion = "pending";
-        maybeApplyUpdate();
-      }, 400);
-    });
     navigator.serviceWorker.addEventListener("message", function (event) {
       var data = event.data || {};
-      if (data.type === "sw-version") noteSwVersion(data.version);
+      if (data.type !== "shell-update") return;
+      ackShellUpdate();
+      noteRemoteVersion(data.version);
     });
   }
 
@@ -1749,7 +1711,6 @@
         when: brToday(),
       });
       state.savingId = "";
-      maybeApplyUpdate();
       render();
       await requestRefresh({ quiet: true });
     } catch (error) {
@@ -1757,7 +1718,6 @@
       $("swipe-pill").classList.remove("is-done");
       resetKnob($("swipe-knob"));
       showToast(error && error.message ? error.message : "Não foi possível salvar.", "err");
-      maybeApplyUpdate();
     }
   }
 
@@ -1831,13 +1791,11 @@
       else markNotDone(request);
       showToast(form.done ? request.id + " concluída." : request.id + " marcada como não realizada.", "ok");
       state.savingId = "";
-      maybeApplyUpdate();
       render();
       await requestRefresh({ quiet: true });
     } catch (error) {
       state.savingId = "";
       showToast(error && error.message ? error.message : "Não foi possível salvar.", "err");
-      maybeApplyUpdate();
       render();
     }
   }
@@ -1870,7 +1828,6 @@
         try { localStorage.removeItem("ujump-approval-pin"); } catch (e) { /* ignore */ }
         showToast("PIN incorreto. Tente de novo.", "err");
         state.savingId = "";
-        maybeApplyUpdate();
         renderList();
         return decide(action, request);
       }
@@ -1884,12 +1841,10 @@
           ? request.id + " concluída."
           : request.id + " recusado.", "ok");
       state.savingId = "";
-      maybeApplyUpdate();
       render();
       await requestRefresh({ quiet: true });
     } catch (error) {
       state.savingId = "";
-      maybeApplyUpdate();
       showToast(error && error.message ? error.message : "Não foi possível salvar a decisão.", "err");
       renderList();
     }
@@ -2203,7 +2158,6 @@
     if (dots) dots.classList.toggle("is-wait", on);
     if (pad) pad.classList.toggle("is-off", on);
     if (status) status.textContent = on ? "Entrando…" : "";
-    if (!on) setTimeout(maybeApplyUpdate, 0);
   }
 
   function warmLogin() {
@@ -2589,7 +2543,7 @@
     return navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (registration) {
       swRegistration = registration;
       watchInstallingWorker(registration);
-      checkForAppUpdate();
+      beginUpdateCheck();
       scheduleUpdateChecks();
       return navigator.serviceWorker.ready;
     }).then(function () {
@@ -2625,7 +2579,7 @@
       }
     });
     if (state.session) requestRefresh({ quiet: true });
-    checkForAppUpdate();
+    beginUpdateCheck();
     scheduleUpdateChecks();
   }
 
@@ -2862,7 +2816,6 @@
   function closeZe() {
     var sheet = $("ze-sheet");
     if (sheet) sheet.hidden = true;
-    setTimeout(maybeApplyUpdate, 0);
   }
 
   function sendZeQuestion(text) {
@@ -2896,8 +2849,10 @@
     });
     $("pay-close").addEventListener("click", function () {
       $("pay-modal").hidden = true;
-      setTimeout(maybeApplyUpdate, 0);
     });
+    $("update-now").addEventListener("click", applyPublishedUpdate);
+    $("update-later").addEventListener("click", dismissUpdatePrompt);
+    $("update-backdrop").addEventListener("click", dismissUpdatePrompt);
     document.querySelectorAll("#pay-modal .pay-pills [data-cents]").forEach(function (button) {
       button.addEventListener("click", function () {
         setPayCents(Number(button.getAttribute("data-cents")));
@@ -2935,10 +2890,6 @@
       rememberView();
       if (state.model) renderList();
     });
-    document.addEventListener("focusout", function () {
-      setTimeout(maybeApplyUpdate, 0);
-    });
-    document.addEventListener("visibilitychange", onUpdateVisibility);
     document.querySelectorAll("[data-filter]").forEach(function (button) {
       button.addEventListener("click", function () {
         selectFilter(button.getAttribute("data-filter"));
@@ -3043,8 +2994,9 @@
     };
     bind();
     syncTabs();
+    stripUpdateParams();
     if (els.q) els.q.value = state.query || "";
-    showPendingUpdateToast();
+    checkRemoteVersion();
     syncZeButton();
     if (state.session) {
       var link = new URLSearchParams(location.search);

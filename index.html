@@ -225,6 +225,20 @@
       </div>
     </div>
 
+    <div id="update-sheet" class="sheet update-sheet" hidden>
+      <button type="button" class="sheet-backdrop" id="update-backdrop" aria-label="Depois"></button>
+      <div class="sheet-panel update-panel" role="dialog" aria-labelledby="update-title" aria-modal="true">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <p class="field-label">Demandas</p>
+        <h2 id="update-title">Nova versão disponível</h2>
+        <p>Tem uma atualização do app. Toque em atualizar para carregar a versão nova.</p>
+        <div class="sheet-actions">
+          <button type="button" id="update-later" class="btn-quiet">Depois</button>
+          <button type="button" id="update-now" class="btn-approve">Atualizar</button>
+        </div>
+      </div>
+    </div>
+
     <div id="toast" class="toast" hidden role="status"></div>
     <p id="live" class="sr" role="status"></p>
   </div>
