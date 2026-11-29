@@ -18,7 +18,17 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=ujump-shell-v22">
+  <script>
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.addEventListener("message", function (event) {
+        var data = event.data || {};
+        if (data.type === "shell-update" && navigator.serviceWorker.controller) {
+          navigator.serviceWorker.controller.postMessage({ type: "shell-ack" });
+        }
+      });
+    }
+  </script>
   <script>
     try {
       if (!JSON.parse(localStorage.getItem("ujump-session") || "null")) {
@@ -269,8 +279,8 @@
   <noscript>
     <p>Ative o JavaScript para ler as demandas da planilha.</p>
   </noscript>
-  <script src="config.js"></script>
-  <script src="logic.js" defer></script>
-  <script src="app.js" defer></script>
+  <script src="config.js?v=ujump-shell-v22"></script>
+  <script src="logic.js?v=ujump-shell-v22" defer></script>
+  <script src="app.js?v=ujump-shell-v22" defer></script>
 </body>
 </html>

@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v21";
+  var SHELL_VERSION = "ujump-shell-v22";
   var logic = window.UjumpLogic;
 
   var state = {
@@ -1186,27 +1186,54 @@
     });
   }
 
+  var UPDATE_GUARD = "ujump-update-try";
+  var UPDATE_QUIET_MS = 8000;
+
+  function readUpdateGuard() {
+    try { return JSON.parse(sessionStorage.getItem(UPDATE_GUARD) || "null"); } catch (e) { return null; }
+  }
+
+  function writeUpdateGuard(guard) {
+    try {
+      if (!guard) sessionStorage.removeItem(UPDATE_GUARD);
+      else sessionStorage.setItem(UPDATE_GUARD, JSON.stringify(guard));
+    } catch (e) { /* ignore */ }
+  }
+
   function stripUpdateParams() {
     try {
       var url = new URL(location.href);
-      if (!url.searchParams.has("shell") && !url.searchParams.has("t")) return;
+      if (!url.searchParams.has("shell") && !url.searchParams.has("t") && !url.searchParams.has("v")) return;
       url.searchParams.delete("shell");
       url.searchParams.delete("t");
+      url.searchParams.delete("v");
       history.replaceState(null, "", url.pathname + url.search + url.hash);
     } catch (e) { /* ignore */ }
   }
 
+  function arrivedVersion() {
+    try { return new URLSearchParams(location.search).get("v") || ""; } catch (e) { return ""; }
+  }
+
   function showUpdatePrompt() {
     var sheet = $("update-sheet");
-    if (!sheet || state.applyingUpdate) return;
+    if (!sheet || sheet.hidden === false) return;
+    if (state.applyingUpdate) return;
+    if (Date.now() < (state.updateQuietUntil || 0)) return;
     sheet.hidden = false;
+    state.promptVisible = true;
     var tour = $("tour");
     if (tour) tour.hidden = true;
   }
 
-  function hideUpdatePrompt() {
+  function concealUpdatePrompt() {
     var sheet = $("update-sheet");
     if (sheet) sheet.hidden = true;
+    state.promptVisible = false;
+  }
+
+  function hideUpdatePrompt() {
+    concealUpdatePrompt();
     if (state.tour) {
       var tour = $("tour");
       if (tour) tour.hidden = false;
@@ -1228,13 +1255,28 @@
   }
 
   function noteRemoteVersion(version) {
+    if (state.applyingUpdate) return;
     if (!version || version === SHELL_VERSION) {
       state.remoteVersion = "";
-      if (version === SHELL_VERSION) hideUpdatePrompt();
+      if (version === SHELL_VERSION) concealUpdatePrompt();
       return;
     }
+    if (Date.now() < (state.updateQuietUntil || 0)) return;
+    var guard = readUpdateGuard();
+    if (guard && guard.quietUntil && Date.now() < guard.quietUntil) return;
     state.remoteVersion = version;
-    if (!state.updateDismissed) showUpdatePrompt();
+    if (!state.updateDismissed && !state.promptVisible) showUpdatePrompt();
+  }
+
+  function hardReload(version) {
+    if (state.reloading) return;
+    state.reloading = true;
+    state.applyingUpdate = true;
+    var url = new URL(location.href);
+    url.searchParams.delete("t");
+    url.searchParams.delete("shell");
+    url.searchParams.set("v", version || String(Date.now()));
+    window.location.replace(url.toString());
   }
 
   function checkRemoteVersion() {
@@ -1244,7 +1286,28 @@
       if (!response.ok) return null;
       return response.json();
     }).then(function (data) {
-      noteRemoteVersion(data && data.version);
+      var remote = data && data.version;
+      if (!remote || state.reloading) return;
+      var guard = readUpdateGuard();
+      if (remote === SHELL_VERSION) {
+        if (state.arrivedWith) {
+          state.updateQuietUntil = Date.now() + UPDATE_QUIET_MS;
+          writeUpdateGuard({ version: remote, tries: 0, quietUntil: state.updateQuietUntil });
+        }
+        state.remoteVersion = "";
+        concealUpdatePrompt();
+        return;
+      }
+      if (state.applyingUpdate) return;
+      var fromUpdate = state.arrivedWith || (guard && guard.version === remote);
+      if (fromUpdate && guard && (guard.tries || 0) < 1) {
+        guard.tries = 1;
+        guard.version = remote;
+        writeUpdateGuard(guard);
+        hardReload(remote);
+        return;
+      }
+      noteRemoteVersion(remote);
     }).catch(function () { /* sem rede */ });
   }
 
@@ -1254,13 +1317,10 @@
     checkRemoteVersion();
   }
 
-  function clearShellCaches() {
+  function clearAllCaches() {
     if (!window.caches || !caches.keys) return Promise.resolve();
     return caches.keys().then(function (keys) {
-      return Promise.all(keys.map(function (key) {
-        if (key === DATA_CACHE) return undefined;
-        return caches.delete(key);
-      }));
+      return Promise.all(keys.map(function (key) { return caches.delete(key); }));
     }).catch(function () { return undefined; });
   }
 
@@ -1268,18 +1328,43 @@
     if (state.applyingUpdate) return;
     state.applyingUpdate = true;
     var button = $("update-now");
-    if (button) button.textContent = "Atualizando…";
-    rememberView();
-    var waiting = swRegistration && swRegistration.waiting;
-    if (waiting) waiting.postMessage({ type: "SKIP_WAITING" });
-    if (navigator.serviceWorker && navigator.serviceWorker.controller) {
-      navigator.serviceWorker.controller.postMessage({ type: "SKIP_WAITING" });
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Atualizando…";
     }
-    clearShellCaches().then(function () {
-      var url = new URL(location.href);
-      url.searchParams.delete("shell");
-      url.searchParams.set("t", String(Date.now()));
-      window.location.replace(url.toString());
+    concealUpdatePrompt();
+    showToast("Atualizando…");
+    rememberView();
+    ackShellUpdate();
+    var target = state.remoteVersion || "";
+    writeUpdateGuard({ version: target, tries: 0, quietUntil: 0 });
+    var reloaded = false;
+    function onceReload() {
+      if (reloaded) return;
+      reloaded = true;
+      clearAllCaches().then(function () { hardReload(target); }, function () { hardReload(target); });
+    }
+    function watchWorker(worker) {
+      if (!worker) return;
+      var onState = function () {
+        if (worker.state === "installed") worker.postMessage({ type: "SKIP_WAITING" });
+        if (worker.state === "activated") onceReload();
+      };
+      worker.addEventListener("statechange", onState);
+      onState();
+    }
+    var pending = Promise.resolve();
+    if (swRegistration && swRegistration.update) pending = swRegistration.update().catch(function () { return undefined; });
+    pending.then(function () {
+      var reg = swRegistration;
+      if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("controllerchange", onceReload);
+      if (!reg) { onceReload(); return; }
+      if (reg.installing) watchWorker(reg.installing);
+      else if (reg.waiting) {
+        reg.waiting.postMessage({ type: "SKIP_WAITING" });
+        watchWorker(reg.waiting);
+      } else onceReload();
+      setTimeout(onceReload, 3500);
     });
   }
 
@@ -1316,7 +1401,7 @@
       var data = event.data || {};
       if (data.type !== "shell-update") return;
       ackShellUpdate();
-      noteRemoteVersion(data.version);
+      if (!state.applyingUpdate) noteRemoteVersion(data.version);
     });
   }
 
@@ -3296,6 +3381,7 @@
 
   async function start() {
     state.session = readSession();
+    state.arrivedWith = arrivedVersion();
     if (state.session) restoreView();
     beginSplash();
     els = {
