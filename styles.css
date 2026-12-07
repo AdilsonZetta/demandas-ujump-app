@@ -1141,6 +1141,7 @@ html.show-splash .splash { display: grid; }
 }
 .pay-pad button:active { background: #1c1c1e; border-radius: 16px; }
 .act-pills { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.finance-months { margin: 0 0 12px; }
 .act-row {
   display: flex;
   align-items: center;

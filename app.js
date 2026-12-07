@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v25";
+  var SHELL_VERSION = "ujump-shell-v26";
   var ATTACH_MAX_BYTES = 50 * 1024 * 1024;
   var ATTACH_ACCEPT = "image/*,application/pdf,video/*";
   var logic = window.UjumpLogic;
@@ -536,17 +536,56 @@
     return !!(state.session && state.session.name && state.session.role === "aprovador");
   }
 
+  function financeMonthChoice(months) {
+    var stored = state.financeMonth;
+    if (stored == null) {
+      try { stored = localStorage.getItem("ujump-finance-month") || ""; } catch (e) { stored = ""; }
+      state.financeMonth = stored;
+    }
+    if (stored === "todos") return "todos";
+    if (stored && months.indexOf(stored) !== -1) return stored;
+    var today = logic.saoPauloToday();
+    var current = String(today.getMonth() + 1).padStart(2, "0") + "/" + today.getFullYear();
+    if (months.indexOf(current) !== -1) return current;
+    return months.length ? months[months.length - 1] : "todos";
+  }
+
+  function rememberFinanceMonth(value) {
+    state.financeMonth = value;
+    try { localStorage.setItem("ujump-finance-month", value); } catch (e) { /* ignore */ }
+  }
+
   function renderFinanceiro() {
-    var books = logic.finance(state.model.doneLog || [], state.model.payments || [], currentCreditRate());
+    var done = state.model.doneLog || [];
+    var payments = state.model.payments || [];
+    var months = logic.financeMonths(done, payments);
+    var month = financeMonthChoice(months);
+    var books = logic.financeForMonth(done, payments, currentCreditRate(), month);
     var money = logic.formatBRL;
+    var monthTitle = month === "todos" ? "" : month;
     els.searchWrap.hidden = true;
     els.hint.hidden = true;
     els.resultMeta.hidden = true;
     els.list.replaceChildren();
+    var pills = el("div", "act-pills finance-months");
+    [{ id: "todos", label: "Todos" }].concat(months.map(function (label) {
+      return { id: label, label: label };
+    })).forEach(function (option) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = month === option.id ? "is-on" : "";
+      button.textContent = option.label;
+      button.addEventListener("click", function () {
+        rememberFinanceMonth(option.id);
+        renderFinanceiro();
+      });
+      pills.appendChild(button);
+    });
+    els.list.appendChild(pills);
     var hero = el("article", "card");
     hero.id = "finance-hero";
     var heroBody = el("div", "card-main");
-    heroBody.appendChild(el("p", "field-label", "Saldo a receber"));
+    heroBody.appendChild(el("p", "field-label", monthTitle ? "Saldo de " + monthTitle : "Saldo a receber"));
     heroBody.appendChild(el("p", "finance-total", money(books.balance)));
     heroBody.appendChild(el("p", "meta", books.credits + (books.credits === 1 ? " crédito" : " créditos") + " × " + money(books.rate)));
     function stat(label, value) {
@@ -572,7 +611,27 @@
     pay.addEventListener("click", function () { startPayment(); });
     els.list.appendChild(pay);
 
-    if (books.missing.length) {
+    if (monthTitle) {
+      els.list.appendChild(el("h2", "group-label", "Demandas · " + monthTitle));
+      if (!books.closed.length) {
+        els.list.appendChild(emptyState("Nenhuma demanda concluída neste mês.", "O valor devido fica em zero até o primeiro registro."));
+      } else {
+        books.closed.forEach(function (item) {
+          var card = el("article", "card");
+          var body = el("div", "card-main");
+          var top = el("div", "card-top");
+          top.appendChild(el("p", "demand-id", item.id || "—"));
+          top.appendChild(el("p", "badge" + (item.credits == null ? "" : " badge-done"), item.credits == null ? "Sem crédito definido" : String(item.credits) + (item.credits === 1 ? " crédito" : " créditos")));
+          body.appendChild(top);
+          body.appendChild(el("h2", "title", item.title || "Sem título"));
+          if (item.date) body.appendChild(el("p", "meta", item.date));
+          card.appendChild(body);
+          els.list.appendChild(card);
+        });
+      }
+    }
+
+    if (!monthTitle && books.missing.length) {
       els.list.appendChild(el("h2", "group-label", "Sem crédito definido · " + books.missing.length));
       books.missing.forEach(function (item) {
         var card = el("article", "card");
@@ -588,7 +647,7 @@
       });
     }
 
-    els.list.appendChild(el("h2", "group-label", "Pagamentos"));
+    els.list.appendChild(el("h2", "group-label", monthTitle ? "Pagamentos · " + monthTitle : "Pagamentos"));
     if (!books.payments.length) {
       els.list.appendChild(emptyState("Nenhum pagamento registrado.", "O total pago fica em zero até o primeiro lançamento."));
     } else {

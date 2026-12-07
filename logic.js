@@ -667,6 +667,9 @@
     var personCol = columnIndex(headers, function (label) { return label.indexOf("lancado") !== -1; });
     var noteCol = columnIndex(headers, function (label) { return label.indexOf("observ") !== -1; });
     var statusCol = columnIndex(headers, function (label) { return label === "status" || label.indexOf("status") === 0; });
+    var competenceCol = columnIndex(headers, function (label) {
+      return label === "competencia" || label.indexOf("competencia") === 0;
+    });
     var items = [];
     for (var r = headerIndex + 1; r < matrix.length; r++) {
       var row = matrix[r];
@@ -684,6 +687,7 @@
         note: pick(noteCol),
         status: voided ? "Estornado" : (status || "Ativo"),
         voided: voided,
+        competence: competenceCol >= 0 ? parseCompetence(pick(competenceCol)) : "",
       });
     }
     items.sort(comparePayments);
@@ -732,6 +736,72 @@
     return { items: items, headerFound: true };
   }
 
+  function pad2(value) {
+    return String(value).padStart(2, "0");
+  }
+
+  function parseCompetence(text) {
+    var raw = String(text || "").trim();
+    var monthYear = /^(\d{1,2})\s*[\/\-]\s*(\d{2,4})$/.exec(raw);
+    if (monthYear) {
+      var month = Number(monthYear[1]);
+      var year = Number(monthYear[2]);
+      if (year < 100) year += 2000;
+      if (month >= 1 && month <= 12 && year >= 2000) return pad2(month) + "/" + year;
+    }
+    var yearMonth = /^(\d{4})\s*[\/\-]\s*(\d{1,2})$/.exec(raw);
+    if (yearMonth) {
+      var month2 = Number(yearMonth[2]);
+      var year2 = Number(yearMonth[1]);
+      if (month2 >= 1 && month2 <= 12) return pad2(month2) + "/" + year2;
+    }
+    return "";
+  }
+
+  function monthOfDate(text) {
+    var date = parseBRDate(text);
+    if (!date) return "";
+    return pad2(date.getMonth() + 1) + "/" + date.getFullYear();
+  }
+
+  function paymentMonth(item) {
+    return (item && item.competence) || monthOfDate(item && item.date) || "";
+  }
+
+  function demandMonth(item) {
+    return monthOfDate(item && item.date) || "";
+  }
+
+  function monthSortKey(label) {
+    var match = /^(\d{2})\/(\d{4})$/.exec(label || "");
+    return match ? match[2] + match[1] : "";
+  }
+
+  function financeMonths(demands, payments, today) {
+    var found = {};
+    function add(label) {
+      if (monthSortKey(label) >= "202611") found[label] = true;
+    }
+    (demands || []).forEach(function (item) { add(demandMonth(item)); });
+    (payments || []).forEach(function (item) { add(paymentMonth(item)); });
+    var now = today || saoPauloToday();
+    add(pad2(now.getMonth() + 1) + "/" + now.getFullYear());
+    return Object.keys(found).sort(function (a, b) { return monthSortKey(a) < monthSortKey(b) ? -1 : 1; });
+  }
+
+  function financeForMonth(demands, payments, rate, month) {
+    var items = demands || [];
+    var rows = payments || [];
+    if (month && month !== "todos") {
+      items = items.filter(function (item) { return demandMonth(item) === month; });
+      rows = rows.filter(function (item) { return paymentMonth(item) === month; });
+    }
+    var summary = finance(items, rows, rate);
+    summary.month = month && month !== "todos" ? month : "";
+    summary.closed = items.slice();
+    return summary;
+  }
+
   function finance(items, payments, rate) {
     var list = items || [];
     var credits = 0;
@@ -769,6 +839,12 @@
     parseRealizadas: parseRealizadas,
     parseAttachments: parseAttachments,
     parsePayments: parsePayments,
+    parseCompetence: parseCompetence,
+    monthOfDate: monthOfDate,
+    paymentMonth: paymentMonth,
+    demandMonth: demandMonth,
+    financeMonths: financeMonths,
+    financeForMonth: financeForMonth,
     parseLog: parseLog,
     parseMoney: parseMoney,
     formatBRL: formatBRL,
