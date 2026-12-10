@@ -395,11 +395,51 @@ function testCompetence() {
   assert.strictEqual(L.paymentMonth(missing.items[0]), "11/2026");
 }
 
+function testListFilters() {
+  const today = new Date(2026, 11, 10);
+  const open = { id: "P-1", closed: false, status: "A fazer", dueRaw: "20/11/2026", registered: "01/12/2026", due: { kind: "overdue" } };
+  assert.strictEqual(L.listMonth(open), "11/2026");
+  assert.strictEqual(L.listMonth({ dueRaw: "", registered: "02/12/2026" }), "12/2026");
+  assert.strictEqual(L.listMonth({ dueRaw: "", registered: "", askedOn: "07/12/2026" }), "12/2026");
+  assert.strictEqual(L.listMonth({ dueRaw: "", registered: "" }), "");
+  assert.strictEqual(L.inListMonth(open, "12/2026", today), true);
+  assert.strictEqual(L.inListMonth(open, "11/2026", today), true);
+  assert.strictEqual(L.inListMonth({ closed: false, dueRaw: "", registered: "", due: { kind: "confirm" } }, "12/2026", today), false);
+  assert.strictEqual(L.inListMonth({ closed: true, dueRaw: "20/11/2026", due: { kind: "overdue" } }, "12/2026", today), false);
+  assert.strictEqual(L.canonicalSystem("ubox"), "Ubox");
+  assert.strictEqual(L.systemLabel({ system: "" }), "Sem sistema");
+  assert.strictEqual(L.matchesSystem({ system: "Uixi" }, "Uixi"), true);
+  assert.strictEqual(L.matchesSystem({ system: "" }, "Sem sistema"), true);
+  assert.strictEqual(L.matchesSystem({ system: "Ubox" }, "todos"), true);
+  const demands = L.parseDemands({
+    cols: ["ID", "Demanda", "Situação", "Data de conclusão", "Próximo passo", "Registro", "Anexo", "Sistema"].map(function (label) {
+      return { label: label };
+    }),
+    rows: [row(["P-70", "Ingressos", "A fazer", "15/12/2026", "Publicar", "01/12/2026", "", "Ujump Ingresso"])],
+  }, { today: today });
+  assert.strictEqual(demands.items[0].system, "Ujump Ingresso");
+  assert.strictEqual(L.listMonth(demands.items[0]), "12/2026");
+  const missingSystem = L.parseDemands({
+    cols: ["ID", "Demanda", "Situação", "Data de conclusão"].map(function (label) { return { label: label }; }),
+    rows: [row(["P-71", "Sem coluna", "A fazer", ""])],
+  }, { today: today });
+  assert.strictEqual(missingSystem.items[0].system, "");
+  const requests = L.parseRequests({
+    cols: ["ID", "Data do pedido", "Solicitante", "Demanda", "Descrição", "Status", "Aprovado por", "Data da decisão", "Observação", "Item criado", "Nível sugerido", "Créditos estimados", "Sistema"].map(function (label) {
+      return { label: label };
+    }),
+    rows: [row(["S-09", "07/12/2026", "Fred", "Novo caixa", "Detalhe", "Aguardando aprovação", "", "", "", "", "", "", "Ubox"])],
+  });
+  assert.strictEqual(requests.items[0].system, "Ubox");
+  assert.strictEqual(L.listMonth(requests.items[0]), "12/2026");
+}
+
 (async function main() {
   testClassify();
   testHeaderAndBlanks();
   testAttachments();
   testCompetence();
+  testListFilters();
   testTitleRowBeforeHeaders();
   testSummary();
   testFinance();

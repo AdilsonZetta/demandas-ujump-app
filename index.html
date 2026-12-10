@@ -18,7 +18,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=ujump-shell-v26">
+  <link rel="stylesheet" href="styles.css?v=ujump-shell-v27">
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.addEventListener("message", function (event) {
@@ -158,6 +158,35 @@
       </form>
     </div>
 
+    <div id="request-sheet" class="sheet" hidden>
+      <button type="button" class="sheet-backdrop" id="request-backdrop" aria-label="Fechar"></button>
+      <form id="request-form" class="sheet-panel">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <h2 id="request-title-heading">Nova solicitação</h2>
+        <p>O pedido entra na fila de aprovação.</p>
+        <label>Sistema
+          <select id="request-system" required>
+            <option value="">Escolha o sistema</option>
+            <option>Ujump Ingresso</option>
+            <option>Ubox</option>
+            <option>Uixi</option>
+            <option>Ujump Evento</option>
+          </select>
+        </label>
+        <label>Demanda
+          <input id="request-title" type="text" maxlength="300" required placeholder="O que precisa ser feito" autocomplete="off">
+        </label>
+        <label>Descrição
+          <textarea id="request-detail" maxlength="2000" placeholder="Opcional"></textarea>
+        </label>
+        <p id="request-error" class="done-attach-error" role="alert" hidden></p>
+        <div class="sheet-actions">
+          <button type="button" id="request-cancel" class="btn-quiet">Cancelar</button>
+          <button type="submit" id="request-save" class="btn-approve">Enviar</button>
+        </div>
+      </form>
+    </div>
+
     <div id="done-sheet" class="sheet" hidden>
       <button type="button" class="sheet-backdrop" id="done-backdrop" aria-label="Fechar"></button>
       <div class="sheet-panel" role="dialog" aria-labelledby="done-title">
@@ -293,8 +322,8 @@
   <noscript>
     <p>Ative o JavaScript para ler as demandas da planilha.</p>
   </noscript>
-  <script src="config.js?v=ujump-shell-v26"></script>
-  <script src="logic.js?v=ujump-shell-v26" defer></script>
-  <script src="app.js?v=ujump-shell-v26" defer></script>
+  <script src="config.js?v=ujump-shell-v27"></script>
+  <script src="logic.js?v=ujump-shell-v27" defer></script>
+  <script src="app.js?v=ujump-shell-v27" defer></script>
 </body>
 </html>
