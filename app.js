@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v26";
+  var SHELL_VERSION = "ujump-shell-v27";
   var ATTACH_MAX_BYTES = 50 * 1024 * 1024;
   var ATTACH_ACCEPT = "image/*,application/pdf,video/*";
   var logic = window.UjumpLogic;
@@ -536,18 +536,74 @@
     return !!(state.session && state.session.name && state.session.role === "aprovador");
   }
 
+  function savedValue(stateKey, storageKey) {
+    if (state[stateKey] != null) return state[stateKey];
+    var stored = "";
+    try { stored = localStorage.getItem(storageKey) || ""; } catch (e) { stored = ""; }
+    state[stateKey] = stored;
+    return stored;
+  }
+
+  function rememberValue(stateKey, storageKey, value) {
+    state[stateKey] = value;
+    try { localStorage.setItem(storageKey, value); } catch (e) { /* ignore */ }
+  }
+
   function financeMonthChoice(months) {
-    var stored = state.financeMonth;
-    if (stored == null) {
-      try { stored = localStorage.getItem("ujump-finance-month") || ""; } catch (e) { stored = ""; }
-      state.financeMonth = stored;
-    }
+    var stored = savedValue("financeMonth", "ujump-finance-month");
     if (stored === "todos") return "todos";
     if (stored && months.indexOf(stored) !== -1) return stored;
-    var today = logic.saoPauloToday();
-    var current = String(today.getMonth() + 1).padStart(2, "0") + "/" + today.getFullYear();
+    var current = logic.currentMonthLabel();
     if (months.indexOf(current) !== -1) return current;
     return months.length ? months[months.length - 1] : "todos";
+  }
+
+  function demandMonthChoice(months) {
+    var stored = savedValue("demandMonth", "ujump-demand-month");
+    if (stored === "todos") return "todos";
+    if (stored && months.indexOf(stored) !== -1) return stored;
+    var current = logic.currentMonthLabel();
+    if (months.indexOf(current) !== -1) return current;
+    return months.length ? months[months.length - 1] : "todos";
+  }
+
+  function systemChoice() {
+    var stored = savedValue("systemFilter", "ujump-system-filter");
+    var allowed = ["todos", "Sem sistema"].concat(logic.SYSTEMS);
+    if (stored && allowed.indexOf(stored) !== -1) return stored;
+    return "todos";
+  }
+
+  function choicePills(options, selected, onPick) {
+    var pills = el("div", "act-pills finance-months");
+    options.forEach(function (option) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = selected === option.id ? "is-on" : "";
+      button.textContent = option.label;
+      button.addEventListener("click", function () { onPick(option.id); });
+      pills.appendChild(button);
+    });
+    return pills;
+  }
+
+  function monthPillOptions(months) {
+    return [{ id: "todos", label: "Todos" }].concat(months.map(function (label) {
+      return { id: label, label: label };
+    }));
+  }
+
+  function systemPillOptions() {
+    return [{ id: "todos", label: "Todos os sistemas" }].concat(logic.SYSTEMS.map(function (name) {
+      return { id: name, label: name };
+    })).concat([{ id: "Sem sistema", label: "Sem sistema" }]);
+  }
+
+  function monthsOf(items) {
+    return logic.financeMonths((items || []).map(function (item) {
+      var label = logic.listMonth(item);
+      return { date: label ? "01/" + label : "" };
+    }), []);
   }
 
   function rememberFinanceMonth(value) {
@@ -558,30 +614,43 @@
   function renderFinanceiro() {
     var done = state.model.doneLog || [];
     var payments = state.model.payments || [];
-    var months = logic.financeMonths(done, payments);
-    var month = financeMonthChoice(months);
-    var books = logic.financeForMonth(done, payments, currentCreditRate(), month);
+    var months = [];
+    var month = "todos";
+    var books = null;
     var money = logic.formatBRL;
-    var monthTitle = month === "todos" ? "" : month;
     els.searchWrap.hidden = true;
     els.hint.hidden = true;
     els.resultMeta.hidden = true;
-    els.list.replaceChildren();
-    var pills = el("div", "act-pills finance-months");
-    [{ id: "todos", label: "Todos" }].concat(months.map(function (label) {
-      return { id: label, label: label };
-    })).forEach(function (option) {
-      var button = document.createElement("button");
-      button.type = "button";
-      button.className = month === option.id ? "is-on" : "";
-      button.textContent = option.label;
-      button.addEventListener("click", function () {
-        rememberFinanceMonth(option.id);
-        renderFinanceiro();
-      });
-      pills.appendChild(button);
+    var system = systemChoice();
+    var linked = done.map(function (item) {
+      var copy = {};
+      for (var key in item) copy[key] = item[key];
+      if (!copy.system) {
+        var source = (state.model.items || []).filter(function (demand) { return demand.id === item.id; })[0];
+        copy.system = source ? source.system : "";
+      }
+      return copy;
     });
-    els.list.appendChild(pills);
+    if (system !== "todos") {
+      linked = linked.filter(function (item) { return logic.matchesSystem(item, system); });
+      payments = [];
+    }
+    months = logic.financeMonths(linked, payments);
+    month = financeMonthChoice(months);
+    books = logic.financeForMonth(linked, payments, currentCreditRate(), month);
+    var monthTitle = month === "todos" ? "" : month;
+    els.list.replaceChildren();
+    els.list.appendChild(choicePills(monthPillOptions(months), month, function (value) {
+      rememberFinanceMonth(value);
+      renderFinanceiro();
+    }));
+    els.list.appendChild(choicePills(systemPillOptions(), system, function (value) {
+      rememberValue("systemFilter", "ujump-system-filter", value);
+      renderFinanceiro();
+    }));
+    if (system !== "todos") {
+      els.list.appendChild(el("p", "finance-note", "Pagamentos não têm sistema. Eles aparecem só quando o filtro de sistema está em Todos os sistemas."));
+    }
     var hero = el("article", "card");
     hero.id = "finance-hero";
     var heroBody = el("div", "card-main");
@@ -647,6 +716,7 @@
       });
     }
 
+    if (system === "todos") {
     els.list.appendChild(el("h2", "group-label", monthTitle ? "Pagamentos · " + monthTitle : "Pagamentos"));
     if (!books.payments.length) {
       els.list.appendChild(emptyState("Nenhum pagamento registrado.", "O total pago fica em zero até o primeiro lançamento."));
@@ -675,6 +745,7 @@
         }
         els.list.appendChild(card);
       });
+    }
     }
     els.live.textContent = "Saldo " + money(books.balance) + ". " + books.missing.length + " sem crédito definido.";
   }
@@ -1105,6 +1176,8 @@
     var idLine = el("p", "demand-id", item.id || "—");
     if (mergedAttachments(item).length) idLine.appendChild(el("span", "attach-mark", " 📎"));
     top.appendChild(idLine);
+    top.appendChild(el("p", "badge badge-system", logic.systemLabel(item)));
+    if (item.lateCarry) top.appendChild(el("p", "badge", "Atrasada"));
     top.appendChild(el("p", "badge badge-" + statusTone(item.status), item.status));
     top.appendChild(renderDue(item.due, item.closed));
     main.appendChild(top);
@@ -1636,6 +1709,9 @@
       if (payload.attachment) params.set("attachment", payload.attachment);
       if (payload.attachmentName) params.set("attachmentName", payload.attachmentName);
       if (payload.attachmentType) params.set("attachmentType", payload.attachmentType);
+      if (payload.system) params.set("system", payload.system);
+      if (payload.title) params.set("title", payload.title);
+      if (payload.detail) params.set("detail", payload.detail);
       params.set("callback", cb);
       var script = document.createElement("script");
       var timer = setTimeout(function () {
@@ -2364,11 +2440,88 @@
     }
   }
 
+  function closeRequestSheet() {
+    var sheet = $("request-sheet");
+    if (sheet) sheet.hidden = true;
+  }
+
+  function openRequestSheet() {
+    var sheet = $("request-sheet");
+    var error = $("request-error");
+    $("request-system").value = "";
+    $("request-title").value = "";
+    $("request-detail").value = "";
+    $("request-save").disabled = false;
+    $("request-save").textContent = "Enviar";
+    error.hidden = true;
+    error.textContent = "";
+    sheet.hidden = false;
+    $("request-system").focus();
+  }
+
+  async function submitRequest(event) {
+    event.preventDefault();
+    var system = logic.canonicalSystem($("request-system").value);
+    var title = $("request-title").value.trim();
+    var detail = $("request-detail").value.trim();
+    var error = $("request-error");
+    if (!system) {
+      error.hidden = false;
+      error.textContent = "Escolha o sistema.";
+      return;
+    }
+    if (!title) {
+      error.hidden = false;
+      error.textContent = "Informe a demanda.";
+      return;
+    }
+    var button = $("request-save");
+    button.disabled = true;
+    button.textContent = "Salvando…";
+    error.hidden = true;
+    try {
+      var result = await callApproval({
+        action: "request",
+        id: "request",
+        pin: storedPin(),
+        name: storedName(),
+        title: title,
+        detail: detail,
+        system: system,
+        comment: "",
+      });
+      var message = (result && result.error) || "";
+      if (result && (result.code === "unknown" || /desconhecid/i.test(message))) {
+        error.hidden = false;
+        error.textContent = "O script publicado ainda não grava o sistema. A solicitação não foi criada. Publique o Code_v14.";
+        button.disabled = false;
+        button.textContent = "Enviar";
+        return;
+      }
+      if (result && result.code === "pin") {
+        showToast("PIN incorreto. Entre de novo.", "err");
+        button.disabled = false;
+        button.textContent = "Enviar";
+        return;
+      }
+      if (!result || result.ok === false) throw new Error(message || "Não foi possível criar a solicitação.");
+      closeRequestSheet();
+      showToast((result.id || "Pedido") + " enviado.", "ok");
+      await requestRefresh({ quiet: true });
+    } catch (err) {
+      error.hidden = false;
+      error.textContent = err && err.message ? err.message : "Não foi possível criar a solicitação.";
+      button.disabled = false;
+      button.textContent = "Enviar";
+    }
+  }
+
   function requestCard(request) {
     var card = el("article", "card");
     var main = el("div", "card-main");
     var top = el("div", "card-top");
     top.appendChild(el("p", "demand-id", request.id || "Novo"));
+    top.appendChild(el("p", "badge badge-system", logic.systemLabel(request)));
     var tone = request.state === "approved" ? "done" : request.state === "rejected" ? "rejected" : "todo";
     top.appendChild(el("p", "badge badge-" + tone, request.status));
     main.appendChild(top);
@@ -2417,7 +2570,12 @@
     document.querySelector('[data-count="approval"]').textContent = String(counts.pending);
     var button = document.querySelector('[data-filter="aprovar"]');
     if (button) button.classList.toggle("has-queue", counts.pending > 0);
-    var shown = logic.filterRequests(requests, state.query);
+    var requestMonths = monthsOf(requests);
+    var month = demandMonthChoice(requestMonths);
+    var system = systemChoice();
+    var shown = logic.filterRequests(requests, state.query).filter(function (item) {
+      return logic.inListMonth(item, month, logic.saoPauloToday()) && logic.matchesSystem(item, system);
+    });
     var pending = shown.filter(function (item) { return item.state === "pending"; });
     var decided = shown.filter(function (item) { return item.state !== "pending"; });
     els.resultMeta.hidden = false;
@@ -2428,6 +2586,20 @@
     els.q.placeholder = "ID ou pedido";
     els.searchWrap.hidden = false;
     els.list.replaceChildren();
+    els.list.appendChild(choicePills(monthPillOptions(requestMonths), month, function (value) {
+      rememberValue("demandMonth", "ujump-demand-month", value);
+      renderApprovals();
+    }));
+    els.list.appendChild(choicePills(systemPillOptions(), system, function (value) {
+      rememberValue("systemFilter", "ujump-system-filter", value);
+      renderApprovals();
+    }));
+    var create = document.createElement("button");
+    create.type = "button";
+    create.className = "btn-complete";
+    create.textContent = "Nova solicitação";
+    create.addEventListener("click", openRequestSheet);
+    els.list.appendChild(create);
     if (!approvalsEnabled()) {
       els.list.appendChild(el("p", "approve-note", "Os botões ficam desligados até o endereço /exec do Apps Script ser colado em config.js."));
     } else if (!storedPin()) {
@@ -2570,7 +2742,19 @@
     }
     els.q.placeholder = "ID ou demanda";
     els.searchWrap.hidden = false;
-    var shown = visibleItems();
+    var pool = visibleItems();
+    var months = monthsOf(pool);
+    var month = demandMonthChoice(months);
+    var system = systemChoice();
+    var shown = pool.filter(function (item) {
+      return logic.inListMonth(item, month, logic.saoPauloToday()) && logic.matchesSystem(item, system);
+    }).map(function (item) {
+      if (month === "todos" || logic.listMonth(item) === month || item.closed) return item;
+      var copy = {};
+      for (var key in item) copy[key] = item[key];
+      copy.lateCarry = true;
+      return copy;
+    });
     if (state.filter === "ativas" && state.urgency) {
       shown = shown.filter(function (item) {
         var kind = item.due && item.due.kind;
@@ -2584,11 +2768,11 @@
         ? "1 resultado"
         : shown.length + " resultados";
     } else if (state.filter === "ativas") {
-      els.resultMeta.textContent = totals.active === 1 ? "1 demanda ativa" : totals.active + " demandas ativas";
+      els.resultMeta.textContent = shown.length === 1 ? "1 demanda ativa" : shown.length + " demandas ativas";
     } else if (state.filter === "concluidas") {
-      els.resultMeta.textContent = totals.closed === 1 ? "1 demanda concluída" : totals.closed + " demandas concluídas";
+      els.resultMeta.textContent = shown.length === 1 ? "1 demanda concluída" : shown.length + " demandas concluídas";
     } else {
-      els.resultMeta.textContent = totals.all === 1 ? "1 demanda" : totals.all + " demandas";
+      els.resultMeta.textContent = shown.length === 1 ? "1 demanda" : shown.length + " demandas";
     }
     els.resultMeta.hidden = false;
 
@@ -2620,6 +2804,14 @@
     }
 
     els.list.replaceChildren();
+    els.list.appendChild(choicePills(monthPillOptions(months), month, function (value) {
+      rememberValue("demandMonth", "ujump-demand-month", value);
+      renderList();
+    }));
+    els.list.appendChild(choicePills(systemPillOptions(), system, function (value) {
+      rememberValue("systemFilter", "ujump-system-filter", value);
+      renderList();
+    }));
     var fragment = document.createDocumentFragment();
     if (state.filter === "ativas") fragment.appendChild(urgencyChips());
     if (!shown.length) {
@@ -3674,6 +3866,9 @@
     $("pay-close").addEventListener("click", function () {
       $("pay-modal").hidden = true;
     });
+    $("request-form").addEventListener("submit", submitRequest);
+    $("request-cancel").addEventListener("click", closeRequestSheet);
+    $("request-backdrop").addEventListener("click", closeRequestSheet);
     $("tour-back").addEventListener("click", function () { moveTour(-1); });
     $("tour-skip").addEventListener("click", finishTour);
     $("tour-next").addEventListener("click", function () { moveTour(1); });

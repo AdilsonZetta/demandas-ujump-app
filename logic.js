@@ -247,6 +247,7 @@
     var attachCol = columnIndex(headers, function (label) {
       return label === "anexo" || label === "anexos";
     });
+    var systemCol = columnIndex(headers, function (label) { return label === "sistema"; });
     var idCol = columnIndex(headers, function (label) {
       return isIdHeader(label);
     }, { allowLong: true });
@@ -275,6 +276,7 @@
         closed: isClosed(status),
         notDone: isNotDone(status),
         attachments: attachCol >= 0 ? parseAttachments(row[attachCol]) : [],
+        system: systemCol >= 0 ? readSystem(row[systemCol]) : "",
         order: items.length,
       });
     }
@@ -439,6 +441,7 @@
     if (decisionCol < 0 && byCol >= 0) decisionCol = byCol + 1;
     var noteCol = col(function (label) { return label.indexOf("observacao") !== -1; });
     var createdCol = col(function (label) { return label.indexOf("item criado") !== -1; });
+    var systemCol = col(function (label) { return label === "sistema"; });
     var items = [];
     for (var r = headerIndex + 1; r < matrix.length; r++) {
       var row = matrix[r];
@@ -462,6 +465,7 @@
         decidedOn: pick(decisionCol),
         note: pick(noteCol),
         createdId: pick(createdCol),
+        system: systemCol >= 0 ? readSystem(pick(systemCol)) : "",
         order: items.length,
       });
     }
@@ -772,6 +776,52 @@
     return monthOfDate(item && item.date) || "";
   }
 
+  function listMonth(item) {
+    if (!item) return "";
+    return monthOfDate(item.dueRaw) || monthOfDate(item.registered) || monthOfDate(item.askedOn) || "";
+  }
+
+  function currentMonthLabel(today) {
+    var now = today || saoPauloToday();
+    return pad2(now.getMonth() + 1) + "/" + now.getFullYear();
+  }
+
+  function inListMonth(item, month, today) {
+    if (!month || month === "todos") return true;
+    if (listMonth(item) === month) return true;
+    var current = currentMonthLabel(today);
+    return month === current && !!(item && !item.closed && !isNotDone(item.status) && item.due && item.due.kind === "overdue");
+  }
+
+  var SYSTEMS = ["Ujump Ingresso", "Ubox", "Uixi", "Ujump Evento"];
+
+  function canonicalSystem(text) {
+    var folded = fold(text);
+    if (!folded) return "";
+    for (var i = 0; i < SYSTEMS.length; i++) {
+      if (fold(SYSTEMS[i]) === folded) return SYSTEMS[i];
+    }
+    return "";
+  }
+
+  function readSystem(text) {
+    var canon = canonicalSystem(text);
+    if (canon) return canon;
+    return String(text || "").trim();
+  }
+
+  function systemLabel(item) {
+    var canon = canonicalSystem(item && item.system);
+    if (canon) return canon;
+    var raw = String(item && item.system || "").trim();
+    return raw || "Sem sistema";
+  }
+
+  function matchesSystem(item, filter) {
+    if (!filter || filter === "todos") return true;
+    return systemLabel(item) === filter;
+  }
+
   function monthSortKey(label) {
     var match = /^(\d{2})\/(\d{4})$/.exec(label || "");
     return match ? match[2] + match[1] : "";
@@ -843,6 +893,13 @@
     monthOfDate: monthOfDate,
     paymentMonth: paymentMonth,
     demandMonth: demandMonth,
+    listMonth: listMonth,
+    currentMonthLabel: currentMonthLabel,
+    inListMonth: inListMonth,
+    SYSTEMS: SYSTEMS,
+    canonicalSystem: canonicalSystem,
+    systemLabel: systemLabel,
+    matchesSystem: matchesSystem,
     financeMonths: financeMonths,
     financeForMonth: financeForMonth,
     parseLog: parseLog,

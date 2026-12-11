@@ -162,7 +162,17 @@ h1 {
   font-size: 16px;
   font-weight: 400;
 }
-.sheet-panel input, .sheet-panel textarea { background: var(--raised); }
+.sheet-panel input, .sheet-panel textarea, .sheet-panel select { background: var(--raised); }
+.sheet-panel select {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 6px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  color: inherit;
+  font: inherit;
+}
 .sheet-panel input[type="date"] { color-scheme: dark; }
 .search input::placeholder, .sheet-panel input::placeholder, .sheet-panel textarea::placeholder { color: #636366; }
 .updated { margin-top: 12px; color: var(--muted); font-size: 12px; }
@@ -1142,6 +1152,8 @@ html.show-splash .splash { display: grid; }
 .pay-pad button:active { background: #1c1c1e; border-radius: 16px; }
 .act-pills { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
 .finance-months { margin: 0 0 12px; }
+.badge-system { background: #2c2c2e; color: #d1d1d6; }
+.finance-note { margin: 0 4px 12px; color: var(--muted); font-size: 13px; }
 .act-row {
   display: flex;
   align-items: center;
