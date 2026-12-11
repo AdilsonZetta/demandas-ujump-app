@@ -23,7 +23,7 @@
  *
  * 6. Cole as funções abaixo no final do script e publique uma nova versão.
  */
-var REQUEST_SYSTEMS_V14 = ["Ujump Ingresso", "Ubox", "Uixi", "Ujump Evento"];
+var REQUEST_SYSTEMS_V14 = ["Ujump Ingresso", "Ujump Evento", "Ubox", "Uixi", "Tráfego Pago", "Sistema de Demandas"];
 
 function canonicalSystem_(value) {
   var folded = fold_(value);
