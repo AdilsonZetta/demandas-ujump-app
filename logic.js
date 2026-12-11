@@ -793,7 +793,7 @@
     return month === current && !!(item && !item.closed && !isNotDone(item.status) && item.due && item.due.kind === "overdue");
   }
 
-  var SYSTEMS = ["Ujump Ingresso", "Ubox", "Uixi", "Ujump Evento"];
+  var SYSTEMS = ["Ujump Ingresso", "Ujump Evento", "Ubox", "Uixi", "Tráfego Pago", "Sistema de Demandas"];
 
   function canonicalSystem(text) {
     var folded = fold(text);

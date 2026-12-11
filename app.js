@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v28";
+  var SHELL_VERSION = "ujump-shell-v29";
   var ATTACH_MAX_BYTES = 50 * 1024 * 1024;
   var ATTACH_ACCEPT = "image/*,application/pdf,video/*";
   var logic = window.UjumpLogic;

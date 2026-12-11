@@ -406,7 +406,10 @@ function testListFilters() {
   assert.strictEqual(L.inListMonth(open, "11/2026", today), true);
   assert.strictEqual(L.inListMonth({ closed: false, dueRaw: "", registered: "", due: { kind: "confirm" } }, "12/2026", today), false);
   assert.strictEqual(L.inListMonth({ closed: true, dueRaw: "20/11/2026", due: { kind: "overdue" } }, "12/2026", today), false);
+  assert.deepStrictEqual(L.SYSTEMS, ["Ujump Ingresso", "Ujump Evento", "Ubox", "Uixi", "Tráfego Pago", "Sistema de Demandas"]);
   assert.strictEqual(L.canonicalSystem("ubox"), "Ubox");
+  assert.strictEqual(L.canonicalSystem("tráfego pago"), "Tráfego Pago");
+  assert.strictEqual(L.canonicalSystem("sistema de demandas"), "Sistema de Demandas");
   assert.strictEqual(L.systemLabel({ system: "" }), "Sem sistema");
   assert.strictEqual(L.matchesSystem({ system: "Uixi" }, "Uixi"), true);
   assert.strictEqual(L.matchesSystem({ system: "" }, "Sem sistema"), true);

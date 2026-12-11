@@ -231,13 +231,13 @@ h1 {
 .filter-select select {
   width: 100%;
   height: 40px;
-  padding: 0 26px 0 12px;
+  padding: 0 20px 0 8px;
   border: 1px solid transparent;
   border-radius: 20px;
   background: #1c1c1e;
   color: #fff;
   font: inherit;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   appearance: none;
   -webkit-appearance: none;
@@ -249,7 +249,7 @@ h1 {
 .filter-select::after {
   content: "▾";
   position: absolute;
-  right: 11px;
+  right: 8px;
   top: 0;
   height: 40px;
   color: #8e8e93;
