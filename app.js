@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v27";
+  var SHELL_VERSION = "ujump-shell-v28";
   var ATTACH_MAX_BYTES = 50 * 1024 * 1024;
   var ATTACH_ACCEPT = "image/*,application/pdf,video/*";
   var logic = window.UjumpLogic;
@@ -31,6 +31,7 @@
     pushHint: "",
     pushEndpoint: "",
     urgency: "",
+    listTail: "",
     activity: "",
     view: "",
     detailId: "",
@@ -408,8 +409,14 @@
   function paintSyncLabel() {
     if (!els || !els.updated) return;
     var text = syncLabel();
-    if (!state.offline && els.updated.textContent !== text) els.updated.textContent = text;
-    if (state.offline && els.updated.textContent !== text) els.updated.textContent = text;
+    var compact = state.filter === "ativas" && state.listTail;
+    els.updated.hidden = !!compact;
+    if (compact) {
+      var line = text + " · " + state.listTail;
+      if (els.resultMeta && els.resultMeta.textContent !== line) els.resultMeta.textContent = line;
+    } else if (els.updated.textContent !== text) {
+      els.updated.textContent = text;
+    }
     var note = document.getElementById("resumo-sync");
     if (note && note.textContent !== text) note.textContent = text;
   }
@@ -574,29 +581,75 @@
     return "todos";
   }
 
-  function choicePills(options, selected, onPick) {
-    var pills = el("div", "act-pills finance-months");
-    options.forEach(function (option) {
-      var button = document.createElement("button");
-      button.type = "button";
-      button.className = selected === option.id ? "is-on" : "";
-      button.textContent = option.label;
-      button.addEventListener("click", function () { onPick(option.id); });
-      pills.appendChild(button);
-    });
-    return pills;
+  var MONTH_SHORT = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+
+  function shortMonth(label) {
+    var match = /^(\d{2})\/(\d{4})$/.exec(label || "");
+    if (!match) return label || "";
+    var index = Number(match[1]) - 1;
+    if (index < 0 || index > 11) return label;
+    return MONTH_SHORT[index] + "/" + match[2];
   }
 
-  function monthPillOptions(months) {
-    return [{ id: "todos", label: "Todos" }].concat(months.map(function (label) {
-      return { id: label, label: label };
+  function defaultMonth(months) {
+    var current = logic.currentMonthLabel();
+    if (months.indexOf(current) !== -1) return current;
+    return months.length ? months[months.length - 1] : "todos";
+  }
+
+  function monthSelectOptions(months) {
+    return [{ id: "todos", label: "Todos os meses" }].concat(months.map(function (label) {
+      return { id: label, label: shortMonth(label) };
     }));
   }
 
-  function systemPillOptions() {
-    return [{ id: "todos", label: "Todos os sistemas" }].concat(logic.SYSTEMS.map(function (name) {
+  function systemSelectOptions() {
+    return [{ id: "todos", label: "Todos sistemas" }].concat(logic.SYSTEMS.map(function (name) {
       return { id: name, label: name };
     })).concat([{ id: "Sem sistema", label: "Sem sistema" }]);
+  }
+
+  function prazoOptions() {
+    return [
+      { id: "", label: "Todos prazos" },
+      { id: "overdue", label: "Atrasadas" },
+      { id: "today", label: "Hoje" },
+      { id: "tomorrow", label: "Amanhã" },
+      { id: "soon", label: "Semana" },
+      { id: "confirm", label: "Sem prazo" },
+    ];
+  }
+
+  function filterSelect(aria, options, selected, active, onPick) {
+    var wrap = document.createElement("label");
+    wrap.className = "filter-select" + (active ? " is-on" : "");
+    var select = document.createElement("select");
+    select.setAttribute("aria-label", aria);
+    options.forEach(function (option) {
+      var node = document.createElement("option");
+      node.value = option.id;
+      node.textContent = option.label;
+      if (option.id === selected) node.selected = true;
+      select.appendChild(node);
+    });
+    select.addEventListener("change", function () { onPick(select.value); });
+    wrap.appendChild(select);
+    return wrap;
+  }
+
+  function filterBar(selects, prazo, showClear, onClear) {
+    var bar = el("div", "filter-bar" + (prazo ? " has-prazo" : "") + (showClear ? " has-clear" : ""));
+    selects.forEach(function (node) { bar.appendChild(node); });
+    if (showClear) {
+      var clear = document.createElement("button");
+      clear.type = "button";
+      clear.className = "filter-clear";
+      clear.textContent = prazo ? "Limpar" : "Limpar filtros";
+      clear.setAttribute("aria-label", "Limpar filtros");
+      clear.addEventListener("click", onClear);
+      bar.appendChild(clear);
+    }
+    return bar;
   }
 
   function monthsOf(items) {
@@ -612,6 +665,9 @@
   }
 
   function renderFinanceiro() {
+    state.listTail = "";
+    if (els.updated) els.updated.hidden = false;
+    if (els.resultMeta) els.resultMeta.classList.remove("is-compact");
     var done = state.model.doneLog || [];
     var payments = state.model.payments || [];
     var months = [];
@@ -639,17 +695,25 @@
     month = financeMonthChoice(months);
     books = logic.financeForMonth(linked, payments, currentCreditRate(), month);
     var monthTitle = month === "todos" ? "" : month;
+    var monthCustom = month !== defaultMonth(months);
+    var systemCustom = system !== "todos";
     els.list.replaceChildren();
-    els.list.appendChild(choicePills(monthPillOptions(months), month, function (value) {
-      rememberFinanceMonth(value);
-      renderFinanceiro();
-    }));
-    els.list.appendChild(choicePills(systemPillOptions(), system, function (value) {
-      rememberValue("systemFilter", "ujump-system-filter", value);
+    els.list.appendChild(filterBar([
+      filterSelect("Mês", monthSelectOptions(months), month, monthCustom, function (value) {
+        rememberFinanceMonth(value);
+        renderFinanceiro();
+      }),
+      filterSelect("Sistema", systemSelectOptions(), system, systemCustom, function (value) {
+        rememberValue("systemFilter", "ujump-system-filter", value);
+        renderFinanceiro();
+      }),
+    ], false, monthCustom || systemCustom, function () {
+      rememberFinanceMonth("");
+      rememberValue("systemFilter", "ujump-system-filter", "todos");
       renderFinanceiro();
     }));
     if (system !== "todos") {
-      els.list.appendChild(el("p", "finance-note", "Pagamentos não têm sistema. Eles aparecem só quando o filtro de sistema está em Todos os sistemas."));
+      els.list.appendChild(el("p", "finance-note", "Pagamentos não têm sistema. Eles aparecem só quando o filtro de sistema está em Todos sistemas."));
     }
     var hero = el("article", "card");
     hero.id = "finance-hero";
@@ -751,6 +815,9 @@
   }
 
   function renderAtividade() {
+    state.listTail = "";
+    if (els.updated) els.updated.hidden = false;
+    if (els.resultMeta) els.resultMeta.classList.remove("is-compact");
     els.searchWrap.hidden = true;
     els.hint.hidden = true;
     els.resultMeta.hidden = false;
@@ -2565,6 +2632,9 @@
   }
 
   function renderApprovals() {
+    state.listTail = "";
+    if (els.updated) els.updated.hidden = false;
+    if (els.resultMeta) els.resultMeta.classList.remove("is-compact");
     var requests = state.model.requests || [];
     var counts = logic.requestCounts(requests);
     document.querySelector('[data-count="approval"]').textContent = String(counts.pending);
@@ -2585,13 +2655,21 @@
     els.hint.hidden = true;
     els.q.placeholder = "ID ou pedido";
     els.searchWrap.hidden = false;
+    var monthCustom = month !== defaultMonth(requestMonths);
+    var systemCustom = system !== "todos";
     els.list.replaceChildren();
-    els.list.appendChild(choicePills(monthPillOptions(requestMonths), month, function (value) {
-      rememberValue("demandMonth", "ujump-demand-month", value);
-      renderApprovals();
-    }));
-    els.list.appendChild(choicePills(systemPillOptions(), system, function (value) {
-      rememberValue("systemFilter", "ujump-system-filter", value);
+    els.list.appendChild(filterBar([
+      filterSelect("Mês", monthSelectOptions(requestMonths), month, monthCustom, function (value) {
+        rememberValue("demandMonth", "ujump-demand-month", value);
+        renderApprovals();
+      }),
+      filterSelect("Sistema", systemSelectOptions(), system, systemCustom, function (value) {
+        rememberValue("systemFilter", "ujump-system-filter", value);
+        renderApprovals();
+      }),
+    ], false, monthCustom || systemCustom, function () {
+      rememberValue("demandMonth", "ujump-demand-month", "");
+      rememberValue("systemFilter", "ujump-system-filter", "todos");
       renderApprovals();
     }));
     var create = document.createElement("button");
@@ -2634,57 +2712,6 @@
       els.list.appendChild(el("p", "section-label", "Já decididas"));
       decided.forEach(function (item) { els.list.appendChild(requestCard(item)); });
     }
-  }
-
-  function paintChipFades(wrap, bar) {
-    if (!wrap || !bar) return;
-    var max = bar.scrollWidth - bar.clientWidth;
-    wrap.classList.toggle("can-left", bar.scrollLeft > 4);
-    wrap.classList.toggle("can-right", max - bar.scrollLeft > 4);
-  }
-
-  function scrollChipIntoView(bar) {
-    var active = bar.querySelector(".is-on");
-    if (!active) return;
-    var barRect = bar.getBoundingClientRect();
-    var chipRect = active.getBoundingClientRect();
-    var delta = chipRect.left - barRect.left - (bar.clientWidth - chipRect.width) / 2;
-    bar.scrollTo({ left: Math.max(0, bar.scrollLeft + delta), behavior: "smooth" });
-  }
-
-  function settleChips(bar) {
-    if (!bar) return;
-    if (state.revealChip) {
-      scrollChipIntoView(bar);
-      state.revealChip = false;
-    } else if (state.chipScroll) {
-      bar.scrollLeft = state.chipScroll;
-    }
-    paintChipFades(bar.parentElement, bar);
-  }
-
-  function urgencyChips() {
-    var wrap = el("div", "chips-wrap");
-    var bar = el("div", "chips");
-    [["", "Todas"], ["overdue", "Atrasadas"], ["today", "Hoje"], ["tomorrow", "Amanhã"], ["soon", "Semana"], ["confirm", "A confirmar"]].forEach(function (pair) {
-      var button = document.createElement("button");
-      button.type = "button";
-      button.className = "chip-filter" + (state.urgency === pair[0] ? " is-on" : "");
-      button.textContent = pair[1];
-      button.addEventListener("click", function () {
-        state.urgency = state.urgency === pair[0] ? "" : pair[0];
-        state.revealChip = true;
-        rememberView();
-        renderList();
-      });
-      bar.appendChild(button);
-    });
-    bar.addEventListener("scroll", function () {
-      state.chipScroll = bar.scrollLeft;
-      paintChipFades(wrap, bar);
-    }, { passive: true });
-    wrap.appendChild(bar);
-    return wrap;
   }
 
   function dueGroups(items) {
@@ -2763,64 +2790,73 @@
       });
     }
     var filterLabel = state.filter === "ativas" ? "ativas" : state.filter === "concluidas" ? "concluídas" : "no total";
-    if (state.query.trim()) {
-      els.resultMeta.textContent = shown.length === 1
-        ? "1 resultado"
-        : shown.length + " resultados";
-    } else if (state.filter === "ativas") {
-      els.resultMeta.textContent = shown.length === 1 ? "1 demanda ativa" : shown.length + " demandas ativas";
-    } else if (state.filter === "concluidas") {
-      els.resultMeta.textContent = shown.length === 1 ? "1 demanda concluída" : shown.length + " demandas concluídas";
-    } else {
-      els.resultMeta.textContent = shown.length === 1 ? "1 demanda" : shown.length + " demandas";
-    }
-    els.resultMeta.hidden = false;
-
     var activeShown = shown.filter(function (item) { return !item.closed; });
-    var hasRealDate = activeShown.some(function (item) {
-      return item.due.kind === "overdue" || item.due.kind === "today" || item.due.kind === "tomorrow" || item.due.kind === "soon" || item.due.kind === "later";
-    });
-    var hasConfirm = activeShown.some(function (item) { return item.due.kind === "confirm"; });
-    var overdueCount = activeShown.filter(function (item) { return item.due.kind === "overdue"; }).length;
-    var todayCount = activeShown.filter(function (item) { return item.due.kind === "today"; }).length;
-    var tomorrowCount = activeShown.filter(function (item) { return item.due.kind === "tomorrow"; }).length;
-    if (overdueCount > 0) {
-      els.hint.hidden = false;
-      els.hint.textContent = overdueCount === 1
-        ? "1 demanda atrasada"
-        : overdueCount + " demandas atrasadas";
-    } else if (todayCount > 0 && state.filter !== "concluidas" && !state.query.trim()) {
-      els.hint.hidden = false;
-      els.hint.textContent = todayCount === 1 ? "1 vence hoje" : todayCount + " vencem hoje";
-    } else if (tomorrowCount > 0 && state.filter !== "concluidas" && !state.query.trim()) {
-      els.hint.hidden = false;
-      els.hint.textContent = tomorrowCount === 1 ? "1 vence amanhã" : tomorrowCount + " vencem amanhã";
-    } else if (state.filter !== "concluidas" && !state.query.trim() && hasConfirm && !hasRealDate && activeShown.length) {
-      els.hint.hidden = false;
-      els.hint.textContent = "As datas de conclusão seguem a confirmar";
+    var overdueCount = activeShown.filter(function (item) { return item.due && item.due.kind === "overdue"; }).length;
+    var todayCount = activeShown.filter(function (item) { return item.due && item.due.kind === "today"; }).length;
+    var tomorrowCount = activeShown.filter(function (item) { return item.due && item.due.kind === "tomorrow"; }).length;
+    els.hint.hidden = true;
+    els.hint.textContent = "";
+    els.resultMeta.classList.toggle("is-compact", state.filter === "ativas");
+    if (state.filter === "ativas") {
+      var tail = [];
+      if (state.query.trim()) {
+        tail.push(shown.length === 1 ? "1 resultado" : shown.length + " resultados");
+      } else {
+        if (overdueCount > 0) tail.push(overdueCount === 1 ? "1 atrasada" : overdueCount + " atrasadas");
+        else if (todayCount > 0) tail.push(todayCount === 1 ? "1 hoje" : todayCount + " hoje");
+        else if (tomorrowCount > 0) tail.push(tomorrowCount === 1 ? "1 amanhã" : tomorrowCount + " amanhã");
+        tail.push(shown.length === 1 ? "1 ativa" : shown.length + " ativas");
+      }
+      state.listTail = tail.join(" · ");
+      els.updated.hidden = true;
+      els.resultMeta.hidden = false;
+      els.resultMeta.textContent = syncLabel() + " · " + state.listTail;
     } else {
-      els.hint.hidden = true;
-      els.hint.textContent = "";
+      state.listTail = "";
+      els.updated.hidden = false;
+      if (state.query.trim()) {
+        els.resultMeta.textContent = shown.length === 1 ? "1 resultado" : shown.length + " resultados";
+      } else if (state.filter === "concluidas") {
+        els.resultMeta.textContent = shown.length === 1 ? "1 demanda concluída" : shown.length + " demandas concluídas";
+      } else {
+        els.resultMeta.textContent = shown.length === 1 ? "1 demanda" : shown.length + " demandas";
+      }
+      els.resultMeta.hidden = false;
     }
 
+    var monthCustom = month !== defaultMonth(months);
+    var systemCustom = system !== "todos";
+    var prazoCustom = state.filter === "ativas" && !!state.urgency;
     els.list.replaceChildren();
-    els.list.appendChild(choicePills(monthPillOptions(months), month, function (value) {
-      rememberValue("demandMonth", "ujump-demand-month", value);
-      renderList();
-    }));
-    els.list.appendChild(choicePills(systemPillOptions(), system, function (value) {
-      rememberValue("systemFilter", "ujump-system-filter", value);
+    els.list.appendChild(filterBar([
+      filterSelect("Mês", monthSelectOptions(months), month, monthCustom, function (value) {
+        rememberValue("demandMonth", "ujump-demand-month", value);
+        renderList();
+      }),
+      filterSelect("Sistema", systemSelectOptions(), system, systemCustom, function (value) {
+        rememberValue("systemFilter", "ujump-system-filter", value);
+        renderList();
+      }),
+    ].concat(state.filter === "ativas" ? [
+      filterSelect("Prazo", prazoOptions(), state.urgency || "", prazoCustom, function (value) {
+        state.urgency = value;
+        rememberView();
+        renderList();
+      }),
+    ] : []), state.filter === "ativas", monthCustom || systemCustom || prazoCustom, function () {
+      rememberValue("demandMonth", "ujump-demand-month", "");
+      rememberValue("systemFilter", "ujump-system-filter", "todos");
+      state.urgency = "";
+      rememberView();
       renderList();
     }));
     var fragment = document.createDocumentFragment();
-    if (state.filter === "ativas") fragment.appendChild(urgencyChips());
     if (!shown.length) {
       els.list.appendChild(fragment);
       els.list.appendChild(emptyState(
         state.query.trim() ? "Nenhuma demanda encontrada." : "Nenhuma demanda nesta lista.",
         state.query.trim() ? "Tente outro termo ou limpe a busca." : ""
       ));
-      settleChips(els.list.querySelector(".chips"));
       return;
     }
     if (state.filter === "ativas") {
@@ -2832,7 +2868,6 @@
       shown.forEach(function (item) { fragment.appendChild(renderCard(item)); });
     }
     els.list.appendChild(fragment);
-    settleChips(els.list.querySelector(".chips"));
     els.live.textContent = els.resultMeta.textContent + " " + filterLabel;
   }
 
