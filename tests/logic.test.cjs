@@ -529,6 +529,32 @@ function testCampaigns() {
   assert.strictEqual(parsed.items[0].account, "");
 }
 
+function testCalendar() {
+  const entries = L.calendarEntries([
+    { id: "P-1", title: "Feita", status: "Concluído", closed: true, dueRaw: "10/12/2026", registered: "01/12/2026", system: "Ubox" },
+    { id: "P-2", title: "Sem conclusão", status: "Concluído", closed: true, dueRaw: "", registered: "08/12/2026", system: "Uixi" },
+    { id: "P-3", title: "Aberta", status: "A fazer", closed: false, dueRaw: "12/12/2026", registered: "02/12/2026", system: "Ujump Evento" },
+    { id: "P-4", title: "Confirmar", status: "Em andamento", closed: false, dueRaw: "A confirmar", registered: "05/12/2026", system: "" },
+    { id: "P-5", title: "Solta", status: "A fazer", closed: false, dueRaw: "", registered: "", system: "" },
+  ], [
+    { id: "P-1", title: "Feita de novo", date: "11/12/2026" },
+    { id: "NOV-9", title: "Só no log", date: "03/12/2026", system: "Ujump Ingresso" },
+  ]);
+  function byId(id) {
+    return entries.filter(function (entry) { return entry.id === id; })[0];
+  }
+  assert.strictEqual(entries.length, 6);
+  assert.strictEqual(byId("P-1").dayKey, "2026-12-10");
+  assert.strictEqual(byId("P-2").dayKey, "2026-12-08");
+  assert.strictEqual(byId("P-2").source, "registro");
+  assert.strictEqual(byId("P-3").dayKey, "2026-12-12");
+  assert.strictEqual(byId("P-3").closed, false);
+  assert.strictEqual(byId("P-4").dayKey, "2026-12-05");
+  assert.strictEqual(byId("P-5").dayKey, "");
+  assert.strictEqual(byId("NOV-9").closed, true);
+  assert.strictEqual(byId("NOV-9").dayKey, "2026-12-03");
+}
+
 (async function main() {
   testClassify();
   testHeaderAndBlanks();
@@ -536,6 +562,7 @@ function testCampaigns() {
   testCompetence();
   testListFilters();
   testCampaigns();
+  testCalendar();
   testTitleRowBeforeHeaders();
   testSummary();
   testFinance();
