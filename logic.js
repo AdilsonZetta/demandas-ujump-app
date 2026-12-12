@@ -936,9 +936,10 @@
       revenue: find(function (label) { return label.indexOf("receita") !== -1; }),
       leads: find(function (label) { return label.indexOf("lead") !== -1 || label.indexOf("whatsapp") !== -1; }),
       updated: find(function (label) { return label.indexOf("atualizado") !== -1; }),
+      account: find(function (label) { return label === "conta"; }),
     };
     if (cols.name >= 0) {
-      var offsets = { date: -1, type: 1, status: 2, spend: 3, impressions: 4, reach: 5, clicks: 6, sales: 7, revenue: 8, leads: 9, updated: 10 };
+      var offsets = { type: 1, status: 2, spend: 3, impressions: 4, reach: 5, clicks: 6, sales: 7, revenue: 8, leads: 9, updated: 10 };
       Object.keys(offsets).forEach(function (key) {
         if (cols[key] >= 0) return;
         var index = cols.name + offsets[key];
@@ -946,6 +947,11 @@
         if (fold(headers[index])) return;
         cols[key] = index;
       });
+      if (cols.date < 0 && cols.name > 0) {
+        var left = cols.name - 1;
+        if (!fold(headers[left])) cols.date = left;
+        else if (fold(headers[left]) === "conta" && left > 0 && !fold(headers[left - 1])) cols.date = left - 1;
+      }
     }
     return cols;
   }
@@ -1005,6 +1011,7 @@
         date: when ? formatBR(when) : "",
         month: when ? pad2(when.getMonth() + 1) + "/" + when.getFullYear() : "",
         name: name || "Sem nome",
+        account: map.account >= 0 ? cellText(at(map.account)) : "",
         type: kind.id,
         typeLabel: kind.label,
         status: status.id,
@@ -1026,20 +1033,46 @@
     return parseBRDate(item && item.date);
   }
 
-  function filterCampaigns(items, period, type, today) {
+  function campaignWindow(from, to) {
+    function asDate(value) {
+      if (value instanceof Date && !isNaN(value.getTime())) return new Date(value.getFullYear(), value.getMonth(), value.getDate());
+      var iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ""));
+      if (iso) return new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+      return parseBRDate(value);
+    }
+    var start = asDate(from);
+    var end = asDate(to);
+    var swapped = false;
+    if (start && end && start.getTime() > end.getTime()) {
+      var tmp = start;
+      start = end;
+      end = tmp;
+      swapped = true;
+    }
+    return { start: start, end: end, swapped: swapped };
+  }
+
+  function filterCampaigns(items, period, type, today, options) {
     var now = today || saoPauloToday();
     var start = null;
     var end = null;
+    var account = options && options.account && options.account !== "todos" ? options.account : "";
     if (period === "7" || period === "30") {
       start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
       start.setDate(start.getDate() - (period === "7" ? 6 : 29));
       end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
+    } else if (period === "custom") {
+      var window = campaignWindow(options && options.from, options && options.to);
+      start = window.start;
+      end = window.end ? new Date(window.end.getFullYear(), window.end.getMonth(), window.end.getDate(), 23, 59, 59) : null;
     }
     return (items || []).filter(function (item) {
+      if (account && item.account !== account) return false;
       if (type && type !== "todos" && item.type !== type) return false;
       if (!period || period === "todos") return true;
       var date = campaignDate(item);
       if (!date) return false;
+      if (period === "custom" && (!start || !end)) return false;
       if (start) return date >= start && date <= end;
       return item.month === period;
     });
@@ -1055,6 +1088,30 @@
     });
   }
 
+  function campaignAccounts(items) {
+    var found = {};
+    (items || []).forEach(function (item) {
+      if (item.account) found[item.account] = true;
+    });
+    return Object.keys(found).sort(function (a, b) { return a.localeCompare(b); });
+  }
+
+  function isoDate(date) {
+    return date.getFullYear() + "-" + pad2(date.getMonth() + 1) + "-" + pad2(date.getDate());
+  }
+
+  function defaultCampaignRange(items, today) {
+    var now = today || saoPauloToday();
+    var end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var newest = null;
+    (items || []).forEach(function (item) {
+      var date = campaignDate(item);
+      if (date && (!newest || date > newest)) newest = date;
+    });
+    if (newest && (newest.getFullYear() !== end.getFullYear() || newest.getMonth() !== end.getMonth())) end = newest;
+    return { from: isoDate(new Date(end.getFullYear(), end.getMonth(), 1)), to: isoDate(end) };
+  }
+
   function defaultCampaignPeriod(months, today) {
     var current = currentMonthLabel(today);
     if ((months || []).indexOf(current) !== -1) return current;
@@ -1066,7 +1123,7 @@
   }
 
   function campaignSummary(items) {
-    var acc = { spend: 0, clicks: 0, reach: 0, impressions: 0, salesSpend: 0, sales: 0, revenue: 0, messageSpend: 0, leads: 0, engageSpend: 0 };
+    var acc = { spend: 0, clicks: 0, reach: 0, impressions: 0, salesSpend: 0, sales: 0, revenue: 0, messageSpend: 0, leads: 0, engageSpend: 0, engageClicks: 0, engageReach: 0, engageImpressions: 0 };
     (items || []).forEach(function (item) {
       acc.spend += item.spend || 0;
       acc.clicks += item.clicks || 0;
@@ -1079,8 +1136,11 @@
       } else if (item.type === "mensagens") {
         acc.messageSpend += item.spend || 0;
         acc.leads += item.leads || 0;
-      } else {
+      } else if (item.type === "engajamento") {
         acc.engageSpend += item.spend || 0;
+        acc.engageClicks += item.clicks || 0;
+        acc.engageReach += item.reach || 0;
+        acc.engageImpressions += item.impressions || 0;
       }
     });
     acc.spend = roundMoney(acc.spend);
@@ -1091,6 +1151,7 @@
     acc.roas = acc.salesSpend > 0 ? acc.revenue / acc.salesSpend : null;
     acc.cpa = acc.sales > 0 ? acc.salesSpend / acc.sales : null;
     acc.cpl = acc.leads > 0 ? acc.messageSpend / acc.leads : null;
+    acc.engageCpc = acc.engageClicks > 0 ? acc.engageSpend / acc.engageClicks : null;
     return acc;
   }
 
@@ -1103,7 +1164,7 @@
           date: item.date,
           vendas: { spend: 0, revenue: 0, sales: 0 },
           mensagens: { spend: 0, leads: 0 },
-          engajamento: { spend: 0 },
+          engajamento: { spend: 0, clicks: 0, reach: 0, impressions: 0 },
           outro: { spend: 0 },
           spend: 0,
         };
@@ -1117,6 +1178,11 @@
         day.vendas.sales += item.sales || 0;
       }
       if (bucket === "mensagens") day.mensagens.leads += item.leads || 0;
+      if (bucket === "engajamento") {
+        day.engajamento.clicks += item.clicks || 0;
+        day.engajamento.reach += item.reach || 0;
+        day.engajamento.impressions += item.impressions || 0;
+      }
     });
     return Object.keys(map).map(function (key) {
       var day = map[key];
@@ -1127,6 +1193,7 @@
       day.engajamento.spend = roundMoney(day.engajamento.spend);
       day.roas = day.vendas.spend > 0 ? day.vendas.revenue / day.vendas.spend : null;
       day.cpl = day.mensagens.leads > 0 ? day.mensagens.spend / day.mensagens.leads : null;
+      day.engageCpc = day.engajamento.clicks > 0 ? day.engajamento.spend / day.engajamento.clicks : null;
       return day;
     }).sort(function (a, b) { return stampValue(a.date) - stampValue(b.date); });
   }
@@ -1134,7 +1201,8 @@
   function campaignGroups(items) {
     var map = {};
     (items || []).forEach(function (item) {
-      var key = item.name || "Sem nome";
+      var account = item.account || "";
+      var key = (account ? account + "\n" : "") + (item.name || "Sem nome");
       if (!map[key]) map[key] = [];
       map[key].push(item);
     });
@@ -1150,6 +1218,8 @@
       var leads = 0;
       var vendasSpend = 0;
       var messageSpend = 0;
+      var engageSpend = 0;
+      var engageClicks = 0;
       var typeSpend = {};
       rows.forEach(function (item) {
         spend += item.spend || 0;
@@ -1161,6 +1231,10 @@
         leads += item.leads || 0;
         if (item.type === "vendas") vendasSpend += item.spend || 0;
         if (item.type === "mensagens") messageSpend += item.spend || 0;
+        if (item.type === "engajamento") {
+          engageSpend += item.spend || 0;
+          engageClicks += item.clicks || 0;
+        }
         typeSpend[item.type] = (typeSpend[item.type] || 0) + (item.spend || 0);
       });
       var type = last.type;
@@ -1173,7 +1247,8 @@
       });
       var labels = { vendas: "Vendas", mensagens: "Mensagens", engajamento: "Engajamento" };
       return {
-        name: key,
+        name: last.name || "Sem nome",
+        account: last.account || "",
         type: type,
         typeLabel: labels[type] || last.typeLabel || "Outro",
         status: last.status,
@@ -1188,7 +1263,7 @@
         roas: vendasSpend > 0 ? revenue / vendasSpend : null,
         cpa: sales > 0 ? vendasSpend / sales : null,
         cpl: leads > 0 ? messageSpend / leads : null,
-        cpc: clicks > 0 ? spend / clicks : null,
+        cpc: type === "engajamento" ? (engageClicks > 0 ? engageSpend / engageClicks : null) : (clicks > 0 ? spend / clicks : null),
       };
     }).sort(function (a, b) {
       return b.spend - a.spend || a.name.localeCompare(b.name);
@@ -1243,6 +1318,9 @@
     parseCampaigns: parseCampaigns,
     filterCampaigns: filterCampaigns,
     campaignMonths: campaignMonths,
+    campaignAccounts: campaignAccounts,
+    campaignWindow: campaignWindow,
+    defaultCampaignRange: defaultCampaignRange,
     defaultCampaignPeriod: defaultCampaignPeriod,
     campaignSummary: campaignSummary,
     campaignDays: campaignDays,
