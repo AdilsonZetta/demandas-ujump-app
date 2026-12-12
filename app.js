@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v32";
+  var SHELL_VERSION = "ujump-shell-v33";
   var ATTACH_MAX_BYTES = 50 * 1024 * 1024;
   var ATTACH_ACCEPT = "image/*,application/pdf,video/*";
   var logic = window.UjumpLogic;
@@ -1415,8 +1415,7 @@
       button.setAttribute("aria-selected", selected ? "true" : "false");
       button.tabIndex = selected ? 0 : -1;
     });
-    var current = document.querySelector('.tabbar button[aria-selected="true"]');
-    if (current && current.scrollIntoView) current.scrollIntoView({ inline: "center", block: "nearest" });
+    syncDock();
   }
 
   var UPDATE_GUARD = "ujump-update-try";
@@ -2667,9 +2666,12 @@
     if (els.resultMeta) els.resultMeta.classList.remove("is-compact");
     var requests = state.model.requests || [];
     var counts = logic.requestCounts(requests);
-    document.querySelector('[data-count="approval"]').textContent = String(counts.pending);
-    var button = document.querySelector('[data-filter="aprovar"]');
-    if (button) button.classList.toggle("has-queue", counts.pending > 0);
+    document.querySelectorAll('[data-count="approval"]').forEach(function (node) {
+      node.textContent = String(counts.pending);
+      node.hidden = counts.pending === 0;
+    });
+    var queueButton = document.querySelector('[data-dock="demandas"]');
+    if (queueButton) queueButton.classList.toggle("has-queue", counts.pending > 0);
     var requestMonths = monthsOf(requests);
     var month = demandMonthChoice(requestMonths);
     var system = systemChoice();
@@ -4043,7 +4045,7 @@
         tab: "aprovar",
         title: "Aprovações",
         text: "Pedidos novos esperam aqui. Aprovar vira uma demanda. Recusar devolve, com um comentário se quiser.",
-        target: "[data-filter='aprovar']",
+        target: "[data-dock='demandas']",
       });
     }
     steps.push({
@@ -4371,9 +4373,139 @@
       button.setAttribute("aria-selected", selected ? "true" : "false");
       button.tabIndex = selected ? 0 : -1;
     });
-    var currentTab = document.querySelector('.tabbar button[aria-selected="true"]');
-    if (currentTab && currentTab.scrollIntoView) currentTab.scrollIntoView({ inline: "center", block: "nearest" });
+    closeDock();
+    syncDock();
     if (state.model) render();
+  }
+
+  var DOCK_GROUPS = {
+    demandas: ["ativas", "aprovar", "concluidas"],
+    gestao: ["campanhas", "financeiro"],
+    mais: ["atividade", "resumo"],
+    calendario: ["calendario"],
+  };
+  var DOCK_BUBBLES = {
+    demandas: [
+      { id: "ativas", label: "Ativas", icon: "list" },
+      { id: "aprovar", label: "Pedidos", icon: "clock", badge: true },
+      { id: "concluidas", label: "Feitas", icon: "check" },
+    ],
+    gestao: [
+      { id: "campanhas", label: "Campanhas", icon: "chart" },
+      { id: "financeiro", label: "Finanças", icon: "card" },
+    ],
+    mais: [
+      { id: "atividade", label: "Atividade", icon: "rows" },
+      { id: "resumo", label: "Resumo", icon: "person" },
+    ],
+  };
+  var dockOpen = "";
+  var dockTimer = null;
+
+  function dockIcon(name) {
+    var paths = {
+      list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+      clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2"/>',
+      check: '<circle cx="12" cy="12" r="8"/><path d="m8.5 12.2 2.5 2.5 4.7-5.2"/>',
+      chart: '<path d="M4 19V5M4 19h16"/><path d="M8 16v-5M12 16V8M16 16v-3"/>',
+      card: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.25"/>',
+      rows: '<path d="M5 6h14M5 12h9M5 18h12"/>',
+      person: '<circle cx="12" cy="8" r="3"/><path d="M5 19c1.2-3 3.4-4.5 7-4.5S17.8 16 19 19"/>',
+    };
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || "") + "</svg>";
+  }
+
+  function syncDock() {
+    var group = "";
+    Object.keys(DOCK_GROUPS).forEach(function (key) {
+      if (DOCK_GROUPS[key].indexOf(state.filter) !== -1) group = key;
+    });
+    document.querySelectorAll(".dock-btn").forEach(function (button) {
+      var on = button.getAttribute("data-dock") === group;
+      button.classList.toggle("is-on", on);
+      if (!button.getAttribute("data-filter")) button.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    document.querySelectorAll(".dock-bubble").forEach(function (button) {
+      var on = button.getAttribute("data-filter") === state.filter;
+      button.classList.toggle("is-on", on);
+      button.setAttribute("aria-selected", on ? "true" : "false");
+    });
+  }
+
+  function closeDock() {
+    if (!dockOpen) return;
+    var host = $("dock-bubbles");
+    var backdrop = $("dock-backdrop");
+    document.documentElement.classList.remove("dock-open");
+    if (host) host.classList.remove("is-open");
+    document.querySelectorAll("[data-dock][aria-expanded]").forEach(function (button) {
+      button.setAttribute("aria-expanded", "false");
+    });
+    dockOpen = "";
+    clearTimeout(dockTimer);
+    dockTimer = setTimeout(function () {
+      if (dockOpen) return;
+      if (host) host.hidden = true;
+      if (backdrop) backdrop.hidden = true;
+    }, 220);
+  }
+
+  function openDock(group) {
+    var host = $("dock-bubbles");
+    var backdrop = $("dock-backdrop");
+    var anchor = document.querySelector('[data-dock="' + group + '"]');
+    if (!host || !anchor || !DOCK_BUBBLES[group]) return;
+    clearTimeout(dockTimer);
+    dockOpen = group;
+    document.documentElement.classList.add("dock-open");
+    document.querySelectorAll("[data-dock][aria-expanded]").forEach(function (button) {
+      button.setAttribute("aria-expanded", button.getAttribute("data-dock") === group ? "true" : "false");
+    });
+    host.hidden = false;
+    host.classList.remove("is-open");
+    host.replaceChildren();
+    if (backdrop) backdrop.hidden = false;
+    var rect = anchor.getBoundingClientRect();
+    var center = rect.left + rect.width / 2;
+    var base = window.innerHeight - rect.top + 8;
+    var pending = document.querySelector('[data-count="approval"]');
+    var pendingText = pending ? pending.textContent : "0";
+    var pendingHidden = !pending || pending.hidden || pendingText === "0";
+    DOCK_BUBBLES[group].forEach(function (item, index) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "dock-bubble" + (state.filter === item.id ? " is-on" : "");
+      button.setAttribute("data-filter", item.id);
+      button.style.left = center + "px";
+      button.style.bottom = (base + index * 78) + "px";
+      button.style.transitionDelay = (index * 42) + "ms";
+      var orb = document.createElement("span");
+      orb.className = "dock-orb";
+      orb.innerHTML = dockIcon(item.icon);
+      if (item.badge) {
+        var badge = document.createElement("em");
+        badge.className = "badge-count";
+        badge.setAttribute("data-count", "approval");
+        badge.textContent = pendingText || "0";
+        badge.hidden = pendingHidden;
+        orb.appendChild(badge);
+      }
+      button.appendChild(orb);
+      var caption = document.createElement("span");
+      caption.className = "dock-caption";
+      caption.textContent = item.label;
+      button.appendChild(caption);
+      button.addEventListener("click", function () { selectFilter(item.id); });
+      host.appendChild(button);
+    });
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () { if (dockOpen === group) host.classList.add("is-open"); });
+    });
+  }
+
+  function toggleDock(group) {
+    if (dockOpen === group) closeDock();
+    else openDock(group);
   }
 
   function enableServiceWorker() {
@@ -4756,22 +4888,31 @@
       rememberView();
       if (state.model) renderList();
     });
-    document.querySelectorAll("[data-filter]").forEach(function (button) {
+    document.querySelectorAll(".dock-btn[data-filter]").forEach(function (button) {
       button.addEventListener("click", function () {
         selectFilter(button.getAttribute("data-filter"));
       });
     });
+    document.querySelectorAll("[data-dock]").forEach(function (button) {
+      var group = button.getAttribute("data-dock");
+      if (!DOCK_BUBBLES[group]) return;
+      button.addEventListener("click", function () { toggleDock(group); });
+    });
+    $("dock-backdrop").addEventListener("click", closeDock);
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") closeDock();
+    });
     els.tabs.addEventListener("keydown", function (event) {
-      var buttons = Array.prototype.slice.call(els.tabs.querySelectorAll("[data-filter]"));
-      var index = buttons.findIndex(function (button) {
-        return button.getAttribute("aria-selected") === "true";
-      });
+      var buttons = Array.prototype.slice.call(els.tabs.querySelectorAll(".dock-btn"));
+      var index = buttons.findIndex(function (button) { return button === document.activeElement; });
+      if (index < 0) index = buttons.findIndex(function (button) { return button.classList.contains("is-on"); });
       if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
       event.preventDefault();
       var next = event.key === "ArrowRight" ? index + 1 : index - 1;
       if (next < 0) next = buttons.length - 1;
       if (next >= buttons.length) next = 0;
-      selectFilter(buttons[next].getAttribute("data-filter"));
+      var filter = buttons[next].getAttribute("data-filter");
+      if (filter) selectFilter(filter);
       buttons[next].focus();
     });
     if ("serviceWorker" in navigator) {
