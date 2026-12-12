@@ -848,8 +848,18 @@ html.needs-login .ze-button,
 .dock-btn[aria-selected="true"] .dock-more { background: #111; }
 .dock-bubbles { position: fixed; inset: 0; z-index: 13; pointer-events: none; }
 .dock-bubbles[hidden] { display: none !important; }
-.dock-bubble {
+.dock-stack {
   position: fixed;
+  z-index: 13;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 18px;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+.dock-bubble {
+  position: relative;
   z-index: 13;
   display: flex;
   flex-direction: column;
@@ -862,12 +872,12 @@ html.needs-login .ze-button,
   color: #fff;
   pointer-events: auto;
   opacity: 0;
-  transform: translateX(-50%) translateY(14px) scale(0.84);
+  transform: translateY(14px) scale(0.84);
   transition: opacity 220ms ease, transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 .dock-bubbles.is-open .dock-bubble {
   opacity: 1;
-  transform: translateX(-50%) translateY(0) scale(1);
+  transform: translateY(0) scale(1);
 }
 .dock-orb {
   position: relative;
