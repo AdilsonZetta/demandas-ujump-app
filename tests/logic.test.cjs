@@ -498,7 +498,35 @@ function testCampaigns() {
   assert.deepStrictEqual(L.campaignMonths(parsed.items), ["11/2026", "12/2026"]);
   assert.strictEqual(L.defaultCampaignPeriod(L.campaignMonths(parsed.items), today), "12/2026");
   assert.strictEqual(L.defaultCampaignPeriod(["11/2026"], today), "11/2026");
+  assert.strictEqual(summary.engageClicks, 10);
+  assert.strictEqual(summary.engageCpc, 4);
+  assert.strictEqual(days[0].engajamento.clicks, 10);
   assert.strictEqual(L.parseCampaigns({ cols: [{ label: "Outra" }], rows: [] }).headerFound, false);
+  const custom = L.filterCampaigns(parsed.items, "custom", "todos", today, { from: "2026-12-01", to: "2026-12-10" });
+  assert.strictEqual(custom.length, 2);
+  const flipped = L.campaignWindow("2026-12-10", "2026-12-01");
+  assert.strictEqual(flipped.swapped, true);
+  assert.strictEqual(L.filterCampaigns(parsed.items, "custom", "todos", today, { from: "2026-12-10", to: "2026-12-01" }).length, 2);
+  assert.strictEqual(L.defaultCampaignRange(parsed.items, today).from, "2026-12-01");
+  assert.strictEqual(L.defaultCampaignRange(parsed.items, today).to, "2026-12-12");
+  const accounts = L.parseCampaigns(campaignTable(
+    ["", "Conta", "Campanha", "Tipo", "Status", "", "", "", "", "", "", "", "Atualizado_em"],
+    [
+      row(["10/12/2026", "Ujump Ads", "Site Black", "Vendas", "Ativa", 100, 45000, 12000, 80, 2, 290, 0, "12/12/2026 09:10"]),
+      row(["10/12/2026", "Ubox Ads", "Site Black", "Vendas", "Ativa", 40, 1000, 800, 10, 1, 80, 0, "12/12/2026 09:10"]),
+    ]
+  ));
+  assert.strictEqual(accounts.items[0].account, "Ujump Ads");
+  assert.strictEqual(accounts.items[0].date, "10/12/2026");
+  assert.strictEqual(accounts.items[0].impressions, 45000);
+  assert.deepStrictEqual(L.campaignAccounts(accounts.items), ["Ubox Ads", "Ujump Ads"]);
+  const split = L.campaignGroups(accounts.items);
+  assert.strictEqual(split.length, 2);
+  assert.strictEqual(split[0].name, "Site Black");
+  assert.strictEqual(split[0].account, "Ujump Ads");
+  assert.strictEqual(split[1].account, "Ubox Ads");
+  assert.strictEqual(L.filterCampaigns(accounts.items, "todos", "todos", today, { account: "Ubox Ads" }).length, 1);
+  assert.strictEqual(parsed.items[0].account, "");
 }
 
 (async function main() {

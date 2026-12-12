@@ -1254,8 +1254,8 @@ html.show-splash .splash { display: grid; }
 }
 .camp-split { display: grid; grid-template-columns: 1fr; gap: 8px; }
 @media (min-width: 840px) {
-  .app.is-campanhas { width: min(920px, 100%); }
-  .camp-split { grid-template-columns: 1fr 1fr; }
+  .app.is-campanhas { width: min(980px, 100%); }
+  .camp-split { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .camp-chart-card {
   padding: 12px;
@@ -1264,7 +1264,7 @@ html.show-splash .splash { display: grid; }
 }
 .camp-switch {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: 1fr 1fr;
   gap: 6px;
 }
 .camp-switch button {
@@ -1279,6 +1279,9 @@ html.show-splash .splash { display: grid; }
   line-height: 1.2;
 }
 .camp-switch button.is-on { background: #fff; color: #111; }
+@media (min-width: 840px) {
+  .camp-switch { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 .camp-legend { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
 .camp-chart { display: block; width: 100%; height: auto; }
 .camp-axis { stroke: rgba(255, 255, 255, 0.16); stroke-width: 1; }
@@ -1290,13 +1293,61 @@ html.show-splash .splash { display: grid; }
 .camp-bar.is-selected { stroke: #fff; stroke-width: 1.5; }
 .camp-line { fill: none; stroke: #30d158; stroke-width: 2; stroke-linejoin: round; }
 .camp-line.is-leads { stroke: #bf5af2; }
+.camp-line.is-engage { stroke: #ffd60a; }
 .camp-dot { fill: #30d158; }
 .camp-dot.is-leads { fill: #bf5af2; }
+.camp-dot.is-engage { fill: #ffd60a; }
 .camp-hit { fill: transparent; cursor: pointer; }
 .camp-label { fill: #8e8e93; font-size: 10px; font-family: inherit; }
 .camp-detail { margin: 8px 0 0; color: #fff; font-size: 13px; line-height: 1.35; }
 .camp-empty { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
 .camp-name { flex: 1 1 140px; margin-top: 0; font-size: 17px; font-weight: 500; letter-spacing: -0.02em; }
+.camp-account {
+  display: inline-flex;
+  width: fit-content;
+  margin: 0 0 8px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: #2c2c2e;
+  color: #aeaeb2;
+  font-size: 11px;
+  font-weight: 500;
+}
+.camp-dates {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.camp-dates label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+.camp-dates input {
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 20px;
+  background: #1c1c1e;
+  color: #fff;
+  color-scheme: dark;
+  font: inherit;
+  font-size: 13px;
+}
+.camp-range-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #ffd59a;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.filter-bar.has-account > .filter-select:nth-child(3) { grid-column: 1 / -1; }
 .camp-metrics {
   display: grid;
   grid-template-columns: 1fr auto;
