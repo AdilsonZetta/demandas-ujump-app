@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v29";
+  var SHELL_VERSION = "ujump-shell-v30";
   var ATTACH_MAX_BYTES = 50 * 1024 * 1024;
   var ATTACH_ACCEPT = "image/*,application/pdf,video/*";
   var logic = window.UjumpLogic;
@@ -32,6 +32,8 @@
     pushEndpoint: "",
     urgency: "",
     listTail: "",
+    campaignChart: "vendas",
+    campaignDay: -1,
     activity: "",
     view: "",
     detailId: "",
@@ -181,6 +183,9 @@
       paymentsReady: !!model.paymentsReady,
       log: model.log || [],
       logReady: !!model.logReady,
+      campaigns: model.campaigns || [],
+      campaignsReady: !!model.campaignsReady,
+      campaignsUpdated: model.campaignsUpdated || "",
       creditRate: model.creditRate != null ? model.creditRate : (model.summary && model.summary.creditRate != null ? model.summary.creditRate : null),
       updated: model.updated || (model.summary && model.summary.updated) || "",
       savedAt: model.savedAt || null,
@@ -266,7 +271,21 @@
     } catch (e) {
       logTable = null;
     }
-    return withLog(withPayments(withDoneLog(withRequests(buildModel(summaryTable, demandTable), requestTable), doneTable), paymentTable), logTable);
+    var campaignTable = null;
+    try {
+      campaignTable = await loadSheet("Campanhas");
+    } catch (e) {
+      campaignTable = null;
+    }
+    return withCampaigns(withLog(withPayments(withDoneLog(withRequests(buildModel(summaryTable, demandTable), requestTable), doneTable), paymentTable), logTable), campaignTable);
+  }
+
+  function withCampaigns(model, table) {
+    var parsed = table ? logic.parseCampaigns(table) : { items: [], headerFound: false, updated: "" };
+    model.campaigns = parsed.headerFound ? parsed.items : [];
+    model.campaignsReady = parsed.headerFound;
+    model.campaignsUpdated = parsed.updated || "";
+    return model;
   }
 
   function withLog(model, table) {
@@ -305,6 +324,7 @@
       done: model.doneLog || [],
       payments: model.payments || [],
       log: model.log || [],
+      campaigns: model.campaigns || [],
       summary: model.summary || {},
       creditRate: model.creditRate,
       offline: !!state.offline,
@@ -409,6 +429,12 @@
   function paintSyncLabel() {
     if (!els || !els.updated) return;
     var text = syncLabel();
+    if (state.filter === "campanhas") {
+      els.updated.hidden = true;
+      var note = document.getElementById("resumo-sync");
+      if (note && note.textContent !== text) note.textContent = text;
+      return;
+    }
     var compact = state.filter === "ativas" && state.listTail;
     els.updated.hidden = !!compact;
     if (compact) {
@@ -1372,7 +1398,7 @@
     try {
       var saved = JSON.parse(sessionStorage.getItem(VIEW_KEY) || "null");
       if (!saved || typeof saved !== "object") return;
-      var tabs = ["ativas", "aprovar", "concluidas", "financeiro", "atividade", "resumo"];
+      var tabs = ["ativas", "aprovar", "concluidas", "financeiro", "campanhas", "atividade", "resumo"];
       if (tabs.indexOf(saved.filter) !== -1) state.filter = saved.filter;
       if (typeof saved.urgency === "string") state.urgency = saved.urgency;
       if (typeof saved.activity === "string") state.activity = saved.activity;
@@ -2734,6 +2760,328 @@
       .map(function (pair) { return { title: pair[1], items: buckets[pair[0]] }; });
   }
 
+  function campaignPeriodChoice(months) {
+    var stored = savedValue("campaignPeriod", "ujump-campaign-period");
+    if (stored === "todos" || stored === "7" || stored === "30") return stored;
+    if (stored && months.indexOf(stored) !== -1) return stored;
+    return logic.defaultCampaignPeriod(months, logic.saoPauloToday());
+  }
+
+  function campaignTypeChoice() {
+    var stored = savedValue("campaignType", "ujump-campaign-type");
+    if (stored === "vendas" || stored === "mensagens" || stored === "engajamento" || stored === "todos") return stored;
+    return "todos";
+  }
+
+  function formatCount(value) {
+    return String(Math.round(Number(value) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  }
+
+  function moneyOrDash(value) {
+    if (value == null || !isFinite(Number(value))) return "—";
+    return logic.formatBRL(value);
+  }
+
+  function campaignKpis(pairs) {
+    var row = el("div", "camp-kpis");
+    pairs.forEach(function (pair) {
+      var card = el("article", "camp-kpi");
+      card.appendChild(el("p", "camp-kpi-label", pair[0]));
+      card.appendChild(el("p", "camp-kpi-value", pair[1]));
+      row.appendChild(card);
+    });
+    return row;
+  }
+
+  function campaignBlock(title, className, pairs) {
+    var block = el("section", className);
+    block.appendChild(el("h2", "group-label", title));
+    block.appendChild(campaignKpis(pairs));
+    return block;
+  }
+
+  function campaignDetail(day, mode) {
+    if (!day) return "Toque numa barra para ver o dia.";
+    var date = day.date.slice(0, 5);
+    if (mode === "leads") {
+      return date + " · Leads " + formatCount(day.mensagens.leads) + " · Investimento " + logic.formatBRL(day.mensagens.spend) + " · CPL " + moneyOrDash(day.cpl);
+    }
+    if (mode === "geral") {
+      return date + " · Vendas " + logic.formatBRL(day.vendas.spend) + " · Mensagens " + logic.formatBRL(day.mensagens.spend) + " · Engajamento " + logic.formatBRL(day.engajamento.spend);
+    }
+    return date + " · Vendas " + formatCount(day.vendas.sales) + " · Receita " + logic.formatBRL(day.vendas.revenue) + " · Investimento " + logic.formatBRL(day.vendas.spend) + " · ROAS " + logic.formatRatio(day.roas);
+  }
+
+  function mountCampaignChart(host, detail, days, mode) {
+    host.replaceChildren();
+    if (!days.length) {
+      host.appendChild(el("p", "camp-empty", "Sem dias neste período."));
+      detail.textContent = "";
+      return;
+    }
+    var selected = state.campaignDay;
+    if (selected < 0 || selected >= days.length) selected = days.length - 1;
+    state.campaignDay = selected;
+    detail.textContent = campaignDetail(days[selected], mode);
+    var ns = "http://www.w3.org/2000/svg";
+    var width = 360;
+    var height = 188;
+    var padL = 8;
+    var padR = 8;
+    var padT = 14;
+    var padB = 28;
+    var innerW = width - padL - padR;
+    var innerH = height - padT - padB;
+    var slot = innerW / days.length;
+    var barW = Math.max(4, Math.min(16, slot * 0.55));
+    function maxOf(pick) {
+      var max = 0;
+      days.forEach(function (day) { max = Math.max(max, pick(day) || 0); });
+      return max || 1;
+    }
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+    svg.setAttribute("class", "camp-chart");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Evolução diária das campanhas");
+    var base = document.createElementNS(ns, "line");
+    base.setAttribute("x1", String(padL));
+    base.setAttribute("x2", String(width - padR));
+    base.setAttribute("y1", String(padT + innerH));
+    base.setAttribute("y2", String(padT + innerH));
+    base.setAttribute("class", "camp-axis");
+    svg.appendChild(base);
+    var linePoints = [];
+    days.forEach(function (day, index) {
+      var cx = padL + slot * index + slot / 2;
+      var x = cx - barW / 2;
+      if (mode === "geral") {
+        var max = maxOf(function (item) { return item.spend; });
+        var parts = [["vendas", day.vendas.spend], ["mensagens", day.mensagens.spend], ["engajamento", day.engajamento.spend], ["outro", day.outro.spend]];
+        var cursor = padT + innerH;
+        parts.forEach(function (part) {
+          var partH = (part[1] / max) * innerH;
+          if (partH < 0.5) return;
+          cursor -= partH;
+          var rect = document.createElementNS(ns, "rect");
+          rect.setAttribute("x", String(x));
+          rect.setAttribute("y", String(cursor));
+          rect.setAttribute("width", String(barW));
+          rect.setAttribute("height", String(partH));
+          rect.setAttribute("rx", "2");
+          rect.setAttribute("class", "camp-bar is-" + part[0] + (index === selected ? " is-selected" : ""));
+          svg.appendChild(rect);
+        });
+      } else {
+        var spend = mode === "leads" ? day.mensagens.spend : day.vendas.spend;
+        var extra = mode === "leads" ? day.mensagens.leads : day.vendas.revenue;
+        var spendMax = maxOf(function (item) { return mode === "leads" ? item.mensagens.spend : item.vendas.spend; });
+        var extraMax = maxOf(function (item) { return mode === "leads" ? item.mensagens.leads : item.vendas.revenue; });
+        var barH = (spend / spendMax) * innerH;
+        var rect = document.createElementNS(ns, "rect");
+        rect.setAttribute("x", String(x));
+        rect.setAttribute("y", String(padT + innerH - barH));
+        rect.setAttribute("width", String(barW));
+        rect.setAttribute("height", String(Math.max(barH, 0)));
+        rect.setAttribute("rx", "2");
+        rect.setAttribute("class", "camp-bar is-spend" + (index === selected ? " is-selected" : ""));
+        svg.appendChild(rect);
+        var y = padT + innerH - (extra / extraMax) * innerH;
+        linePoints.push(cx + "," + y);
+        var dot = document.createElementNS(ns, "circle");
+        dot.setAttribute("cx", String(cx));
+        dot.setAttribute("cy", String(y));
+        dot.setAttribute("r", index === selected ? "3.5" : "2.4");
+        dot.setAttribute("class", "camp-dot" + (mode === "leads" ? " is-leads" : ""));
+        svg.appendChild(dot);
+      }
+      var hit = document.createElementNS(ns, "rect");
+      hit.setAttribute("x", String(padL + slot * index));
+      hit.setAttribute("y", String(padT));
+      hit.setAttribute("width", String(slot));
+      hit.setAttribute("height", String(innerH));
+      hit.setAttribute("class", "camp-hit");
+      hit.addEventListener("click", function () {
+        state.campaignDay = index;
+        mountCampaignChart(host, detail, days, mode);
+      });
+      svg.appendChild(hit);
+      var showLabel = days.length <= 8 || index === 0 || index === days.length - 1 || index % Math.ceil(days.length / 6) === 0;
+      if (showLabel) {
+        var label = document.createElementNS(ns, "text");
+        label.setAttribute("x", String(cx));
+        label.setAttribute("y", String(height - 8));
+        label.setAttribute("text-anchor", "middle");
+        label.setAttribute("class", "camp-label");
+        label.textContent = day.date.slice(0, 5);
+        svg.appendChild(label);
+      }
+    });
+    if (linePoints.length) {
+      var line = document.createElementNS(ns, "polyline");
+      line.setAttribute("points", linePoints.join(" "));
+      line.setAttribute("class", "camp-line" + (mode === "leads" ? " is-leads" : ""));
+      svg.insertBefore(line, svg.querySelector(".camp-hit"));
+    }
+    host.appendChild(svg);
+  }
+
+  function campaignCard(group) {
+    var card = el("article", "card camp-card");
+    var body = el("div", "card-main");
+    var top = el("div", "card-top");
+    top.appendChild(el("h2", "title camp-name", group.name));
+    top.appendChild(el("p", "badge camp-type is-" + group.type, group.typeLabel));
+    top.appendChild(el("p", "badge camp-status is-" + group.status, group.statusLabel));
+    body.appendChild(top);
+    var metrics = el("div", "camp-metrics");
+    function add(label, value) {
+      metrics.appendChild(el("span", "", label));
+      metrics.appendChild(el("b", "", value));
+    }
+    add("Investimento", logic.formatBRL(group.spend));
+    add("Cliques", formatCount(group.clicks));
+    if (group.type === "vendas") {
+      add("Vendas", formatCount(group.sales));
+      add("Receita", logic.formatBRL(group.revenue));
+      add("ROAS", logic.formatRatio(group.roas));
+      add("CPA", moneyOrDash(group.cpa));
+    } else if (group.type === "mensagens") {
+      add("Leads WhatsApp", formatCount(group.leads));
+      add("Custo por lead", moneyOrDash(group.cpl));
+    } else {
+      add("Alcance", formatCount(group.reach));
+      add("CPC", moneyOrDash(group.cpc));
+    }
+    body.appendChild(metrics);
+    card.appendChild(body);
+    return card;
+  }
+
+  function renderCampanhas() {
+    state.listTail = "";
+    if (els.updated) els.updated.hidden = true;
+    if (els.resultMeta) els.resultMeta.classList.remove("is-compact");
+    els.hint.hidden = true;
+    els.searchWrap.hidden = true;
+    var all = (state.model && state.model.campaigns) || [];
+    var months = logic.campaignMonths(all);
+    var period = campaignPeriodChoice(months);
+    var type = campaignTypeChoice();
+    var periodDefault = logic.defaultCampaignPeriod(months, logic.saoPauloToday());
+    var periodCustom = period !== periodDefault;
+    var typeCustom = type !== "todos";
+    var stamp = logic.campaignStampLabel(state.model.campaignsUpdated || logic.campaignUpdated(all));
+    els.resultMeta.hidden = false;
+    els.resultMeta.textContent = stamp ? "Última atualização: " + stamp : "Sem atualização das campanhas";
+    els.list.replaceChildren();
+    var periodOptions = [{ id: "7", label: "Últimos 7 dias" }, { id: "30", label: "Últimos 30 dias" }].concat(months.map(function (label) {
+      return { id: label, label: shortMonth(label) };
+    })).concat([{ id: "todos", label: "Todos" }]);
+    els.list.appendChild(filterBar([
+      filterSelect("Período", periodOptions, period, periodCustom, function (value) {
+        rememberValue("campaignPeriod", "ujump-campaign-period", value);
+        state.campaignDay = -1;
+        renderCampanhas();
+      }),
+      filterSelect("Tipo", [
+        { id: "todos", label: "Todos os tipos" },
+        { id: "vendas", label: "Vendas (Site)" },
+        { id: "mensagens", label: "Mensagens (WhatsApp)" },
+        { id: "engajamento", label: "Engajamento" },
+      ], type, typeCustom, function (value) {
+        rememberValue("campaignType", "ujump-campaign-type", value);
+        if (value === "vendas") state.campaignChart = "vendas";
+        if (value === "mensagens") state.campaignChart = "leads";
+        if (value === "engajamento") state.campaignChart = "geral";
+        state.campaignDay = -1;
+        renderCampanhas();
+      }),
+    ], false, periodCustom || typeCustom, function () {
+      rememberValue("campaignPeriod", "ujump-campaign-period", "");
+      rememberValue("campaignType", "ujump-campaign-type", "todos");
+      state.campaignDay = -1;
+      renderCampanhas();
+    }));
+    if (!state.model.campaignsReady) {
+      els.list.appendChild(emptyState("A aba Campanhas ainda não está na planilha.", "Os números entram aqui quando a aba for publicada."));
+      els.live.textContent = "Campanhas indisponíveis";
+      return;
+    }
+    if (!all.length) {
+      els.list.appendChild(emptyState("A aba Campanhas ainda está vazia.", "Quando houver dias lançados, o resumo e o gráfico aparecem aqui."));
+      els.live.textContent = "Nenhuma campanha";
+      return;
+    }
+    var rows = logic.filterCampaigns(all, period, type, logic.saoPauloToday());
+    if (!rows.length) {
+      els.list.appendChild(emptyState("Nenhuma campanha neste período.", "Troque o período ou o tipo."));
+      els.live.textContent = "Nenhuma campanha no filtro";
+      return;
+    }
+    var summary = logic.campaignSummary(rows);
+    var audienceLabel = summary.reach > 0 ? "Alcance" : "Impressões";
+    var audience = summary.reach > 0 ? summary.reach : summary.impressions;
+    var geralClass = "camp-block" + (type === "engajamento" ? " is-on" : "");
+    els.list.appendChild(campaignBlock("Resumo geral", geralClass, [
+      ["Investimento", logic.formatBRL(summary.spend)],
+      ["Cliques", formatCount(summary.clicks)],
+      [audienceLabel, formatCount(audience)],
+    ]));
+    var salesClass = "camp-block";
+    var leadsClass = "camp-block";
+    if (type === "vendas") { salesClass += " is-on"; leadsClass += " is-dim"; }
+    if (type === "mensagens") { leadsClass += " is-on"; salesClass += " is-dim"; }
+    if (type === "engajamento") { salesClass += " is-dim"; leadsClass += " is-dim"; }
+    var split = el("div", "camp-split");
+    split.appendChild(campaignBlock("Vendas (Site de compra)", salesClass, [
+      ["Vendas", formatCount(summary.sales)],
+      ["Receita", logic.formatBRL(summary.revenue)],
+      ["ROAS", logic.formatRatio(summary.roas)],
+      ["CPA", moneyOrDash(summary.cpa)],
+    ]));
+    split.appendChild(campaignBlock("Mensagens / Leads (WhatsApp)", leadsClass, [
+      ["Leads", formatCount(summary.leads)],
+      ["Investimento", logic.formatBRL(summary.messageSpend)],
+      ["Custo por lead", moneyOrDash(summary.cpl)],
+    ]));
+    els.list.appendChild(split);
+
+    var chartCard = el("section", "camp-chart-card");
+    var switcher = el("div", "camp-switch");
+    [["vendas", "Vendas (Site)"], ["leads", "Leads (WhatsApp)"], ["geral", "Investimento Geral"]].forEach(function (pair) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = state.campaignChart === pair[0] ? "is-on" : "";
+      button.textContent = pair[1];
+      button.addEventListener("click", function () {
+        state.campaignChart = pair[0];
+        state.campaignDay = -1;
+        renderCampanhas();
+      });
+      switcher.appendChild(button);
+    });
+    chartCard.appendChild(switcher);
+    var legend = el("p", "camp-legend", state.campaignChart === "leads"
+      ? "Barras: investimento em mensagens. Linha: leads."
+      : state.campaignChart === "geral"
+        ? "Verde: vendas. Azul: mensagens. Laranja: engajamento."
+        : "Barras: investimento em vendas. Linha: receita.");
+    chartCard.appendChild(legend);
+    var plot = el("div", "camp-plot");
+    var detail = el("p", "camp-detail");
+    chartCard.appendChild(plot);
+    chartCard.appendChild(detail);
+    els.list.appendChild(chartCard);
+    mountCampaignChart(plot, detail, logic.campaignDays(rows), state.campaignChart);
+
+    els.list.appendChild(el("h2", "group-label", "Desempenho por campanha"));
+    logic.campaignGroups(rows).forEach(function (group) {
+      els.list.appendChild(campaignCard(group));
+    });
+    els.live.textContent = "Campanhas. Investimento " + logic.formatBRL(summary.spend) + ".";
+  }
+
   function visibleItems() {
     return logic.filterItems(state.model.items, state.filter, state.query);
   }
@@ -2750,12 +3098,17 @@
       }
     });
     els.app.classList.toggle("is-resumo", state.filter === "resumo");
+    els.app.classList.toggle("is-campanhas", state.filter === "campanhas");
     if (state.filter === "resumo") {
       renderResumo();
       return;
     }
     if (state.filter === "financeiro") {
       renderFinanceiro();
+      return;
+    }
+    if (state.filter === "campanhas") {
+      renderCampanhas();
       return;
     }
     if (state.filter === "atividade") {
@@ -3486,6 +3839,7 @@
       aprovar: "Aprovação",
       concluidas: "Concluídas",
       financeiro: "Financeiro",
+      campanhas: "Campanhas",
       atividade: "Atividade",
       resumo: "Resumo",
     };
@@ -3494,6 +3848,7 @@
       aprovar: "Pedidos que ainda precisam de uma decisão",
       concluidas: "Demandas já encerradas",
       financeiro: "Créditos e pagamentos",
+      campanhas: "Meta Ads e tráfego pago",
       atividade: "O que cada pessoa fez",
       resumo: "",
     };
@@ -3547,7 +3902,7 @@
     var params = new URLSearchParams(query.replace(/^\?/, ""));
     var tab = params.get("tab");
     var id = params.get("id") || "";
-    var tabs = ["ativas", "aprovar", "concluidas", "financeiro", "atividade", "resumo"];
+    var tabs = ["ativas", "aprovar", "concluidas", "financeiro", "campanhas", "atividade", "resumo"];
     if (tabs.indexOf(tab) !== -1) state.filter = tab;
     state.view = "";
     state.detailId = "";

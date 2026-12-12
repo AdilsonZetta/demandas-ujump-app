@@ -437,12 +437,77 @@ function testListFilters() {
   assert.strictEqual(L.listMonth(requests.items[0]), "12/2026");
 }
 
+function campaignTable(headers, rows) {
+  return {
+    cols: headers.map(function (label) { return { label: label }; }),
+    rows: rows,
+  };
+}
+
+function testCampaigns() {
+  const today = new Date(2026, 11, 12);
+  const headers = ["Data", "Campanha", "Tipo", "Status", "Investimento", "Impressoes", "Alcance", "Cliques", "Vendas", "Receita", "Leads_WhatsApp", "Atualizado_em"];
+  const parsed = L.parseCampaigns(campaignTable(headers, [
+    row(["10/12/2026", "Site Black", "vendas", "Ativa", 100, 45000, 12000, 80, 2, 290, 0, "12/12/2026 09:10"]),
+    row(["11/12/2026", "Zap Dezembro", "MENSAGENS", "pausada", 80, 9000, 4000, 30, 0, 0, 4, "12/12/2026 12:50"]),
+    row(["06/12/2026", "Alcance Reels", "Engajamento", "Concluída", 40, 20000, 15000, 10, 0, 0, 0, "06/12/2026 18:00"]),
+    row(["01/11/2026", "Site Novembro", "Vendas", "Ativa", 50, 1000, 800, 5, 1, 40, 0, "01/11/2026 08:00"]),
+  ]));
+  assert.strictEqual(parsed.headerFound, true);
+  assert.strictEqual(parsed.items.length, 4);
+  assert.strictEqual(parsed.items[0].impressions, 45000);
+  assert.strictEqual(parsed.items[0].type, "vendas");
+  assert.strictEqual(parsed.items[1].type, "mensagens");
+  assert.strictEqual(parsed.items[1].status, "pausada");
+  assert.strictEqual(parsed.items[2].type, "engajamento");
+  assert.strictEqual(parsed.items[2].statusLabel, "Concluída");
+  assert.strictEqual(L.campaignStampLabel(parsed.updated), "12/12 12:50");
+  const december = L.filterCampaigns(parsed.items, "12/2026", "todos", today);
+  assert.strictEqual(december.length, 3);
+  const week = L.filterCampaigns(parsed.items, "7", "todos", today);
+  assert.strictEqual(week.length, 3);
+  const salesOnly = L.filterCampaigns(parsed.items, "12/2026", "vendas", today);
+  assert.strictEqual(salesOnly.length, 1);
+  const summary = L.campaignSummary(december);
+  assert.strictEqual(summary.spend, 220);
+  assert.strictEqual(summary.sales, 2);
+  assert.strictEqual(summary.revenue, 290);
+  assert.strictEqual(summary.leads, 4);
+  assert.strictEqual(L.formatRatio(summary.roas), "2,9x");
+  assert.strictEqual(summary.cpa, 50);
+  assert.strictEqual(summary.cpl, 20);
+  assert.strictEqual(L.formatRatio(0), "—");
+  assert.strictEqual(L.formatRatio(null), "—");
+  const groups = L.campaignGroups(december);
+  assert.strictEqual(groups[0].name, "Site Black");
+  assert.strictEqual(groups[1].name, "Zap Dezembro");
+  assert.strictEqual(groups[0].roas, 2.9);
+  assert.strictEqual(groups[1].cpl, 20);
+  assert.strictEqual(groups[2].cpc, 4);
+  const days = L.campaignDays(december);
+  assert.strictEqual(days.length, 3);
+  assert.strictEqual(days[2].date, "11/12/2026");
+  assert.strictEqual(days[2].mensagens.leads, 4);
+  const wiped = L.parseCampaigns(campaignTable(
+    ["Data", "Campanha", "Tipo", "Status", "", "", "", "", "", "", "", "Atualizado_em"],
+    [row(["10/12/2026", "Site Black", "Vendas", "Ativa", 100, 45000, 12000, 80, 2, 290, 0, "12/12/2026 09:10"])]
+  ));
+  assert.strictEqual(wiped.items[0].impressions, 45000);
+  assert.strictEqual(wiped.items[0].revenue, 290);
+  assert.strictEqual(wiped.items[0].leads, 0);
+  assert.deepStrictEqual(L.campaignMonths(parsed.items), ["11/2026", "12/2026"]);
+  assert.strictEqual(L.defaultCampaignPeriod(L.campaignMonths(parsed.items), today), "12/2026");
+  assert.strictEqual(L.defaultCampaignPeriod(["11/2026"], today), "11/2026");
+  assert.strictEqual(L.parseCampaigns({ cols: [{ label: "Outra" }], rows: [] }).headerFound, false);
+}
+
 (async function main() {
   testClassify();
   testHeaderAndBlanks();
   testAttachments();
   testCompetence();
   testListFilters();
+  testCampaigns();
   testTitleRowBeforeHeaders();
   testSummary();
   testFinance();

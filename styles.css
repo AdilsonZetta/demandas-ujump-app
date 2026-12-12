@@ -778,9 +778,10 @@ html.needs-login .ze-button,
   bottom: calc(12px + env(safe-area-inset-bottom));
   z-index: 8;
   display: flex;
-  gap: 4px;
+  gap: 2px;
   width: max-content;
-  padding: 6px;
+  max-width: calc(100% - 16px);
+  padding: 4px;
   border-radius: 28px;
   background: #1c1c1e;
   transform: translateX(-50%);
@@ -790,19 +791,19 @@ html.needs-login .ze-button,
   position: relative;
   display: grid;
   place-items: center;
-  width: 42px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
-  border-radius: 20px;
+  border-radius: 18px;
   background: transparent;
   color: #fff;
 }
-.tabbar svg { width: 22px; height: 22px; stroke-width: 1.5; }
+.tabbar svg { width: 20px; height: 20px; stroke-width: 1.5; }
 .tabbar button[aria-selected="true"] {
-  width: 44px;
-  height: 44px;
-  border-radius: 22px;
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
   background: #fff;
   color: #111;
 }
@@ -1221,6 +1222,96 @@ html.show-splash .splash { display: grid; }
 .finance-months { margin: 0 0 12px; }
 .badge-system { background: #2c2c2e; color: #d1d1d6; }
 .finance-note { margin: 0 4px 12px; color: var(--muted); font-size: 13px; }
+.app.is-campanhas { background: #000; }
+.camp-block {
+  padding: 12px;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background: #1c1c1e;
+}
+.camp-block .group-label { margin: 0 0 8px; }
+.camp-block.is-on { border-color: #0a84ff; }
+.camp-block.is-dim { opacity: 0.55; }
+.camp-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 8px;
+}
+.camp-kpi { min-width: 0; }
+.camp-kpi-label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.camp-kpi-value {
+  margin-top: 4px;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.camp-split { display: grid; grid-template-columns: 1fr; gap: 8px; }
+@media (min-width: 840px) {
+  .app.is-campanhas { width: min(920px, 100%); }
+  .camp-split { grid-template-columns: 1fr 1fr; }
+}
+.camp-chart-card {
+  padding: 12px;
+  border-radius: 16px;
+  background: #1c1c1e;
+}
+.camp-switch {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.camp-switch button {
+  min-height: 36px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 12px;
+  background: #2c2c2e;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.camp-switch button.is-on { background: #fff; color: #111; }
+.camp-legend { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+.camp-chart { display: block; width: 100%; height: auto; }
+.camp-axis { stroke: rgba(255, 255, 255, 0.16); stroke-width: 1; }
+.camp-bar.is-spend { fill: #64d2ff; }
+.camp-bar.is-vendas { fill: #30d158; }
+.camp-bar.is-mensagens { fill: #0a84ff; }
+.camp-bar.is-engajamento { fill: #ff9f0a; }
+.camp-bar.is-outro { fill: #8e8e93; }
+.camp-bar.is-selected { stroke: #fff; stroke-width: 1.5; }
+.camp-line { fill: none; stroke: #30d158; stroke-width: 2; stroke-linejoin: round; }
+.camp-line.is-leads { stroke: #bf5af2; }
+.camp-dot { fill: #30d158; }
+.camp-dot.is-leads { fill: #bf5af2; }
+.camp-hit { fill: transparent; cursor: pointer; }
+.camp-label { fill: #8e8e93; font-size: 10px; font-family: inherit; }
+.camp-detail { margin: 8px 0 0; color: #fff; font-size: 13px; line-height: 1.35; }
+.camp-empty { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+.camp-name { flex: 1 1 140px; margin-top: 0; font-size: 17px; font-weight: 500; letter-spacing: -0.02em; }
+.camp-metrics {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 12px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.camp-metrics span { color: var(--muted); }
+.camp-type.is-vendas { background: #12351f; color: #b7f0c8; }
+.camp-type.is-mensagens { background: #10243f; color: #b3d4ff; }
+.camp-type.is-engajamento { background: #3a2a10; color: #ffd59a; }
+.camp-type.is-outro { background: #2c2c2e; color: #d1d1d6; }
+.camp-status.is-ativa { background: #12351f; color: #b7f0c8; }
+.camp-status.is-pausada { background: #3a2a10; color: #ffd59a; }
+.camp-status.is-concluida, .camp-status.is-outro { background: #2c2c2e; color: #d1d1d6; }
 .act-row {
   display: flex;
   align-items: center;
