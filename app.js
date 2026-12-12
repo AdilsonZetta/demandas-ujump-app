@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v31";
+  var SHELL_VERSION = "ujump-shell-v32";
   var ATTACH_MAX_BYTES = 50 * 1024 * 1024;
   var ATTACH_ACCEPT = "image/*,application/pdf,video/*";
   var logic = window.UjumpLogic;
@@ -34,6 +34,8 @@
     listTail: "",
     campaignChart: "vendas",
     campaignDay: -1,
+    calendarUndated: false,
+    calendarScroll: "",
     activity: "",
     view: "",
     detailId: "",
@@ -429,7 +431,7 @@
   function paintSyncLabel() {
     if (!els || !els.updated) return;
     var text = syncLabel();
-    if (state.filter === "campanhas") {
+    if (state.filter === "campanhas" || state.filter === "calendario") {
       els.updated.hidden = true;
       var note = document.getElementById("resumo-sync");
       if (note && note.textContent !== text) note.textContent = text;
@@ -1398,7 +1400,7 @@
     try {
       var saved = JSON.parse(sessionStorage.getItem(VIEW_KEY) || "null");
       if (!saved || typeof saved !== "object") return;
-      var tabs = ["ativas", "aprovar", "concluidas", "financeiro", "campanhas", "atividade", "resumo"];
+      var tabs = ["ativas", "aprovar", "concluidas", "calendario", "financeiro", "campanhas", "atividade", "resumo"];
       if (tabs.indexOf(saved.filter) !== -1) state.filter = saved.filter;
       if (typeof saved.urgency === "string") state.urgency = saved.urgency;
       if (typeof saved.activity === "string") state.activity = saved.activity;
@@ -1413,6 +1415,8 @@
       button.setAttribute("aria-selected", selected ? "true" : "false");
       button.tabIndex = selected ? 0 : -1;
     });
+    var current = document.querySelector('.tabbar button[aria-selected="true"]');
+    if (current && current.scrollIntoView) current.scrollIntoView({ inline: "center", block: "nearest" });
   }
 
   var UPDATE_GUARD = "ujump-update-try";
@@ -3169,6 +3173,335 @@
     els.live.textContent = "Campanhas. Investimento " + logic.formatBRL(summary.spend) + ".";
   }
 
+  var CAL_MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+  var CAL_DAYS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+  var CAL_SHORT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+  var CAL_HEADS = ["D", "S", "T", "Q", "Q", "S", "S"];
+
+  function calendarModeChoice() {
+    var stored = savedValue("calendarMode", "ujump-calendar-mode");
+    if (stored === "semana" || stored === "dia" || stored === "mes") return stored;
+    return "mes";
+  }
+
+  function calendarStatusChoice() {
+    var stored = savedValue("calendarStatus", "ujump-calendar-status");
+    if (stored === "executar" || stored === "executadas" || stored === "todas") return stored;
+    return "todas";
+  }
+
+  function calendarSystemChoice() {
+    var stored = savedValue("calendarSystem", "ujump-calendar-system");
+    if (!stored || stored === "todos") return "todos";
+    if (logic.SYSTEMS.indexOf(stored) !== -1) return stored;
+    return "todos";
+  }
+
+  function parseIsoDay(value) {
+    var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || "");
+    if (!match) return null;
+    var date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    if (date.getMonth() !== Number(match[2]) - 1 || date.getDate() !== Number(match[3])) return null;
+    return date;
+  }
+
+  function isoDay(date) {
+    return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+  }
+
+  function calendarFocus() {
+    return parseIsoDay(savedValue("calendarDay", "ujump-calendar-day")) || logic.saoPauloToday();
+  }
+
+  function rememberCalendarDay(date) {
+    rememberValue("calendarDay", "ujump-calendar-day", isoDay(date));
+  }
+
+  function sameDay(a, b) {
+    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  }
+
+  function startOfWeek(date) {
+    var start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    start.setDate(start.getDate() - start.getDay());
+    return start;
+  }
+
+  function shiftCalendar(date, mode, delta) {
+    var next = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    if (mode === "mes") next.setMonth(next.getMonth() + delta);
+    else if (mode === "semana") next.setDate(next.getDate() + delta * 7);
+    else next.setDate(next.getDate() + delta);
+    return next;
+  }
+
+  function calendarHeading(date, mode) {
+    if (mode === "dia") return CAL_DAYS[date.getDay()] + ", " + String(date.getDate()).padStart(2, "0") + "/" + String(date.getMonth() + 1).padStart(2, "0");
+    if (mode === "semana") {
+      var start = startOfWeek(date);
+      var end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+      return String(start.getDate()).padStart(2, "0") + "/" + String(start.getMonth() + 1).padStart(2, "0") + " – " + String(end.getDate()).padStart(2, "0") + "/" + String(end.getMonth() + 1).padStart(2, "0");
+    }
+    return CAL_MONTHS[date.getMonth()] + " " + date.getFullYear();
+  }
+
+  function calendarInView(entry, focus, mode) {
+    var date = parseIsoDay(entry.dayKey);
+    if (!date) return false;
+    if (mode === "dia") return sameDay(date, focus);
+    if (mode === "semana") {
+      var start = startOfWeek(focus);
+      var end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7);
+      return date >= start && date < end;
+    }
+    return date.getFullYear() === focus.getFullYear() && date.getMonth() === focus.getMonth();
+  }
+
+  function calendarCard(entry) {
+    var real = null;
+    (state.model.items || []).forEach(function (item) {
+      if (item.id && item.id === entry.id) real = item;
+    });
+    if (real) return renderCard(real);
+    return renderCard({
+      id: entry.id,
+      title: entry.title,
+      status: entry.status,
+      closed: true,
+      system: entry.system,
+      dueRaw: entry.dueRaw,
+      registered: entry.registered,
+      next: entry.next,
+      due: logic.dueForItem(entry.dueRaw || entry.date, true),
+      attachments: [],
+      order: 0,
+    });
+  }
+
+  function calendarMarks(entries) {
+    var todo = 0;
+    var done = 0;
+    entries.forEach(function (entry) {
+      if (entry.closed) done += 1;
+      else todo += 1;
+    });
+    var marks = el("span", "cal-dots");
+    if (todo) {
+      var open = el("span", "cal-mark is-todo");
+      open.appendChild(el("i", ""));
+      if (todo > 1) open.appendChild(el("b", "", String(todo)));
+      marks.appendChild(open);
+    }
+    if (done) {
+      var closed = el("span", "cal-mark is-done");
+      closed.appendChild(el("i", ""));
+      if (done > 1) closed.appendChild(el("b", "", String(done)));
+      marks.appendChild(closed);
+    }
+    return marks;
+  }
+
+  function renderCalendario() {
+    state.listTail = "";
+    if (els.updated) els.updated.hidden = true;
+    if (els.resultMeta) {
+      els.resultMeta.classList.remove("is-compact");
+      els.resultMeta.hidden = true;
+    }
+    els.hint.hidden = true;
+    els.searchWrap.hidden = true;
+    var focus = calendarFocus();
+    var mode = calendarModeChoice();
+    var status = calendarStatusChoice();
+    var system = calendarSystemChoice();
+    var today = logic.saoPauloToday();
+    var entries = logic.calendarEntries(state.model.items || [], state.model.doneLog || []);
+    var bySystem = entries.filter(function (entry) { return logic.matchesSystem(entry, system); });
+    var visible = bySystem.filter(function (entry) {
+      if (status === "executar") return !entry.closed;
+      if (status === "executadas") return entry.closed;
+      return true;
+    });
+    var inWindow = bySystem.filter(function (entry) { return calendarInView(entry, focus, mode); });
+    var todoCount = inWindow.filter(function (entry) { return !entry.closed; }).length;
+    var doneCount = inWindow.filter(function (entry) { return entry.closed; }).length;
+    var shown = visible.filter(function (entry) { return calendarInView(entry, focus, mode); });
+    var undated = visible.filter(function (entry) { return !entry.dayKey; });
+    var byDay = {};
+    shown.forEach(function (entry) {
+      if (!byDay[entry.dayKey]) byDay[entry.dayKey] = [];
+      byDay[entry.dayKey].push(entry);
+    });
+
+    els.list.replaceChildren();
+    var modes = el("div", "cal-modes");
+    [["mes", "Mês"], ["semana", "Semana"], ["dia", "Dia"]].forEach(function (pair) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = mode === pair[0] ? "is-on" : "";
+      button.textContent = pair[1];
+      button.addEventListener("click", function () {
+        rememberValue("calendarMode", "ujump-calendar-mode", pair[0]);
+        renderCalendario();
+      });
+      modes.appendChild(button);
+    });
+    els.list.appendChild(modes);
+
+    var nav = el("div", "cal-nav");
+    function step(delta) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "cal-step";
+      button.setAttribute("aria-label", delta < 0 ? "Anterior" : "Próximo");
+      button.textContent = delta < 0 ? "‹" : "›";
+      button.addEventListener("click", function () {
+        rememberCalendarDay(shiftCalendar(focus, mode, delta));
+        renderCalendario();
+      });
+      return button;
+    }
+    nav.appendChild(step(-1));
+    nav.appendChild(el("p", "cal-heading", calendarHeading(focus, mode)));
+    nav.appendChild(step(1));
+    var todayButton = document.createElement("button");
+    todayButton.type = "button";
+    todayButton.className = "cal-today" + (sameDay(focus, today) ? " is-on" : "");
+    todayButton.textContent = "Hoje";
+    todayButton.addEventListener("click", function () {
+      rememberCalendarDay(today);
+      renderCalendario();
+    });
+    nav.appendChild(todayButton);
+    els.list.appendChild(nav);
+
+    els.list.appendChild(filterBar([
+      filterSelect("Status", [
+        { id: "todas", label: "Todas" },
+        { id: "executar", label: "A executar" },
+        { id: "executadas", label: "Executadas" },
+      ], status, status !== "todas", function (value) {
+        rememberValue("calendarStatus", "ujump-calendar-status", value);
+        renderCalendario();
+      }),
+      filterSelect("Sistema", [{ id: "todos", label: "Todos os sistemas" }].concat(logic.SYSTEMS.map(function (name) {
+        return { id: name, label: name };
+      })), system, system !== "todos", function (value) {
+        rememberValue("calendarSystem", "ujump-calendar-system", value);
+        renderCalendario();
+      }),
+    ], false, status !== "todas" || system !== "todos", function () {
+      rememberValue("calendarStatus", "ujump-calendar-status", "todas");
+      rememberValue("calendarSystem", "ujump-calendar-system", "todos");
+      renderCalendario();
+    }));
+
+    var counts = el("div", "cal-counts");
+    function countButton(id, label, className) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = className + (status === id ? " is-on" : "");
+      button.textContent = label;
+      button.addEventListener("click", function () {
+        rememberValue("calendarStatus", "ujump-calendar-status", status === id ? "todas" : id);
+        renderCalendario();
+      });
+      counts.appendChild(button);
+    }
+    countButton("executar", todoCount + " a executar", "is-todo");
+    countButton("executadas", doneCount + " executadas", "is-done");
+    els.list.appendChild(counts);
+
+    function pickDay(date) {
+      rememberCalendarDay(date);
+      if (mode === "semana") state.calendarScroll = isoDay(date);
+      renderCalendario();
+    }
+
+    if (mode === "mes") {
+      var grid = el("div", "cal-grid");
+      CAL_HEADS.forEach(function (label) { grid.appendChild(el("span", "cal-dow", label)); });
+      var first = new Date(focus.getFullYear(), focus.getMonth(), 1);
+      var cursor = startOfWeek(first);
+      var weeks = 6;
+      var lastWeek = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 35);
+      if (lastWeek.getMonth() !== focus.getMonth()) weeks = 5;
+      for (var i = 0; i < weeks * 7; i++) {
+        var day = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + i);
+        var key = isoDay(day);
+        var button = document.createElement("button");
+        button.type = "button";
+        button.className = "cal-day" + (day.getMonth() !== focus.getMonth() ? " is-out" : "") + (sameDay(day, today) ? " is-today" : "") + (sameDay(day, focus) ? " is-selected" : "");
+        button.appendChild(el("span", "cal-num", String(day.getDate())));
+        button.appendChild(calendarMarks(byDay[key] || []));
+        button.addEventListener("click", function (chosen) {
+          return function () { pickDay(chosen); };
+        }(day));
+        grid.appendChild(button);
+      }
+      els.list.appendChild(grid);
+      els.list.appendChild(el("h2", "group-label", CAL_DAYS[focus.getDay()] + ", " + String(focus.getDate()).padStart(2, "0") + "/" + String(focus.getMonth() + 1).padStart(2, "0")));
+      var agenda = byDay[isoDay(focus)] || [];
+      if (!agenda.length) els.list.appendChild(emptyState("Nenhuma demanda neste dia.", ""));
+      else agenda.forEach(function (entry) { els.list.appendChild(calendarCard(entry)); });
+    } else if (mode === "semana") {
+      var weekStart = startOfWeek(focus);
+      var strip = el("div", "cal-week");
+      for (var w = 0; w < 7; w++) {
+        var weekDay = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + w);
+        var weekKey = isoDay(weekDay);
+        var chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "cal-week-day" + (sameDay(weekDay, today) ? " is-today" : "") + (sameDay(weekDay, focus) ? " is-selected" : "");
+        chip.appendChild(el("span", "cal-dow", CAL_SHORT[weekDay.getDay()]));
+        chip.appendChild(el("span", "cal-num", String(weekDay.getDate())));
+        chip.appendChild(calendarMarks(byDay[weekKey] || []));
+        chip.addEventListener("click", function (chosen) {
+          return function () { pickDay(chosen); };
+        }(weekDay));
+        strip.appendChild(chip);
+      }
+      els.list.appendChild(strip);
+      for (var d = 0; d < 7; d++) {
+        var listed = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + d);
+        var listKey = isoDay(listed);
+        var section = el("section", "cal-week-block");
+        section.id = "cal-day-" + listKey;
+        section.appendChild(el("h2", "group-label", CAL_SHORT[listed.getDay()] + " " + String(listed.getDate()).padStart(2, "0") + "/" + String(listed.getMonth() + 1).padStart(2, "0")));
+        var dayItems = byDay[listKey] || [];
+        if (!dayItems.length) section.appendChild(el("p", "cal-quiet", "Nenhuma demanda neste dia."));
+        else dayItems.forEach(function (entry) { section.appendChild(calendarCard(entry)); });
+        els.list.appendChild(section);
+      }
+    } else {
+      var dayItems = byDay[isoDay(focus)] || [];
+      if (!dayItems.length) els.list.appendChild(emptyState("Nenhuma demanda neste dia.", "Use as setas para ver o dia ao lado."));
+      else dayItems.forEach(function (entry) { els.list.appendChild(calendarCard(entry)); });
+    }
+
+    if (undated.length) {
+      var toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "cal-undated";
+      toggle.textContent = "Sem data (" + undated.length + ")";
+      toggle.setAttribute("aria-expanded", state.calendarUndated ? "true" : "false");
+      toggle.addEventListener("click", function () {
+        state.calendarUndated = !state.calendarUndated;
+        renderCalendario();
+      });
+      els.list.appendChild(toggle);
+      if (state.calendarUndated) undated.forEach(function (entry) { els.list.appendChild(calendarCard(entry)); });
+    }
+
+    if (state.calendarScroll) {
+      var targetId = "cal-day-" + state.calendarScroll;
+      state.calendarScroll = "";
+      var target = document.getElementById(targetId);
+      if (target && target.scrollIntoView) target.scrollIntoView({ block: "start" });
+    }
+    els.live.textContent = "Calendário. " + todoCount + " a executar e " + doneCount + " executadas.";
+  }
+
   function visibleItems() {
     return logic.filterItems(state.model.items, state.filter, state.query);
   }
@@ -3186,6 +3519,7 @@
     });
     els.app.classList.toggle("is-resumo", state.filter === "resumo");
     els.app.classList.toggle("is-campanhas", state.filter === "campanhas");
+    els.app.classList.toggle("is-calendario", state.filter === "calendario");
     if (state.filter === "resumo") {
       renderResumo();
       return;
@@ -3196,6 +3530,10 @@
     }
     if (state.filter === "campanhas") {
       renderCampanhas();
+      return;
+    }
+    if (state.filter === "calendario") {
+      renderCalendario();
       return;
     }
     if (state.filter === "atividade") {
@@ -3498,9 +3836,28 @@
       if (candidate.id === state.detailId) item = candidate;
     });
     if (!item) {
-      state.detailId = "";
-      renderList();
-      return;
+      var extra = null;
+      (state.model.doneLog || []).forEach(function (done) {
+        if (done.id === state.detailId) extra = done;
+      });
+      if (!extra) {
+        state.detailId = "";
+        renderList();
+        return;
+      }
+      item = {
+        id: extra.id,
+        title: extra.title || "Sem título",
+        status: extra.status || "Concluído",
+        closed: true,
+        system: extra.system || "",
+        dueRaw: extra.date || "",
+        registered: "",
+        next: "",
+        due: logic.dueForItem(extra.date || "", true),
+        attachments: extra.attachments || [],
+        order: 0,
+      };
     }
     els.app.classList.remove("is-resumo");
     els.searchWrap.hidden = true;
@@ -3926,6 +4283,7 @@
       aprovar: "Aprovação",
       concluidas: "Concluídas",
       financeiro: "Financeiro",
+      calendario: "Calendário",
       campanhas: "Campanhas",
       atividade: "Atividade",
       resumo: "Resumo",
@@ -3935,6 +4293,7 @@
       aprovar: "Pedidos que ainda precisam de uma decisão",
       concluidas: "Demandas já encerradas",
       financeiro: "Créditos e pagamentos",
+      calendario: "Demandas por data",
       campanhas: "Meta Ads e tráfego pago",
       atividade: "O que cada pessoa fez",
       resumo: "",
@@ -3989,7 +4348,7 @@
     var params = new URLSearchParams(query.replace(/^\?/, ""));
     var tab = params.get("tab");
     var id = params.get("id") || "";
-    var tabs = ["ativas", "aprovar", "concluidas", "financeiro", "campanhas", "atividade", "resumo"];
+    var tabs = ["ativas", "aprovar", "concluidas", "calendario", "financeiro", "campanhas", "atividade", "resumo"];
     if (tabs.indexOf(tab) !== -1) state.filter = tab;
     state.view = "";
     state.detailId = "";
@@ -4012,6 +4371,8 @@
       button.setAttribute("aria-selected", selected ? "true" : "false");
       button.tabIndex = selected ? 0 : -1;
     });
+    var currentTab = document.querySelector('.tabbar button[aria-selected="true"]');
+    if (currentTab && currentTab.scrollIntoView) currentTab.scrollIntoView({ inline: "center", block: "nearest" });
     if (state.model) render();
   }
 

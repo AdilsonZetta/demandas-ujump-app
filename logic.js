@@ -1283,6 +1283,63 @@
     return best;
   }
 
+  function calendarWhen(item) {
+    var closed = !!(item && (item.closed || isClosed(item.status)));
+    var due = parseBRDate(item && item.dueRaw);
+    var registered = parseBRDate(item && (item.registered || item.date));
+    if (closed) {
+      if (due) return { date: due, source: "conclusao" };
+      if (registered) return { date: registered, source: "registro" };
+      return { date: null, source: "" };
+    }
+    if (due) return { date: due, source: "conclusao" };
+    if (registered) return { date: registered, source: "registro" };
+    return { date: null, source: "" };
+  }
+
+  function calendarEntries(items, doneLog) {
+    var seen = {};
+    var list = [];
+    (items || []).forEach(function (item) {
+      var id = String(item && item.id || "").trim();
+      if (id) seen[id.toUpperCase()] = true;
+      var when = calendarWhen(item);
+      var closed = !!(item.closed || isClosed(item.status));
+      list.push({
+        id: id,
+        title: item.title || "Sem título",
+        status: item.status || (closed ? "Concluído" : "A fazer"),
+        system: item.system || "",
+        closed: closed,
+        next: item.next || "",
+        dueRaw: item.dueRaw || "",
+        registered: item.registered || "",
+        date: when.date ? formatBR(when.date) : "",
+        dayKey: when.date ? isoDate(when.date) : "",
+        source: when.source,
+      });
+    });
+    (doneLog || []).forEach(function (done) {
+      var id = String(done && done.id || "").trim();
+      if (!id || seen[id.toUpperCase()]) return;
+      var date = parseBRDate(done.date);
+      list.push({
+        id: id,
+        title: done.title || "Sem título",
+        status: done.status || "Concluído",
+        system: done.system || "",
+        closed: true,
+        next: "",
+        dueRaw: done.date || "",
+        registered: "",
+        date: date ? formatBR(date) : "",
+        dayKey: date ? isoDate(date) : "",
+        source: date ? "conclusao" : "",
+      });
+    });
+    return list;
+  }
+
   function formatRatio(value) {
     var number = Number(value);
     if (!isFinite(number) || number <= 0) return "—";
@@ -1327,6 +1384,7 @@
     campaignGroups: campaignGroups,
     campaignUpdated: campaignUpdated,
     campaignStampLabel: campaignStampLabel,
+    calendarEntries: calendarEntries,
     finance: finance,
     CREDIT_BRL: CREDIT_BRL,
     classifyDue: classifyDue,
