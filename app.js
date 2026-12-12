@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v33";
+  var SHELL_VERSION = "ujump-shell-v34";
   var ATTACH_MAX_BYTES = 50 * 1024 * 1024;
   var ATTACH_ACCEPT = "image/*,application/pdf,video/*";
   var logic = window.UjumpLogic;
@@ -4466,8 +4466,12 @@
     host.replaceChildren();
     if (backdrop) backdrop.hidden = false;
     var rect = anchor.getBoundingClientRect();
-    var center = rect.left + rect.width / 2;
-    var base = window.innerHeight - rect.top + 8;
+    var dockBox = (anchor.closest(".dock") || anchor).getBoundingClientRect();
+    var stack = document.createElement("div");
+    stack.className = "dock-stack";
+    stack.style.left = (rect.left + rect.width / 2) + "px";
+    stack.style.bottom = (window.innerHeight - dockBox.top + 16) + "px";
+    host.appendChild(stack);
     var pending = document.querySelector('[data-count="approval"]');
     var pendingText = pending ? pending.textContent : "0";
     var pendingHidden = !pending || pending.hidden || pendingText === "0";
@@ -4476,8 +4480,6 @@
       button.type = "button";
       button.className = "dock-bubble" + (state.filter === item.id ? " is-on" : "");
       button.setAttribute("data-filter", item.id);
-      button.style.left = center + "px";
-      button.style.bottom = (base + index * 78) + "px";
       button.style.transitionDelay = (index * 42) + "ms";
       var orb = document.createElement("span");
       orb.className = "dock-orb";
@@ -4496,7 +4498,7 @@
       caption.textContent = item.label;
       button.appendChild(caption);
       button.addEventListener("click", function () { selectFilter(item.id); });
-      host.appendChild(button);
+      stack.appendChild(button);
     });
     requestAnimationFrame(function () {
       requestAnimationFrame(function () { if (dockOpen === group) host.classList.add("is-open"); });
