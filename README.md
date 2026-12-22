@@ -13,3 +13,5 @@ A lista é a aba Acompanhamento. Os números do topo vêm da aba Resumo. O CSV p
 A aba **Aguardando aprovação** lê **Solicitações**. Gravar a decisão exige o Apps Script em `apps-script/`. O endereço `/exec` fica em `config.js`. Enquanto estiver vazio, os botões ficam desligados. Um pedido aprovado entra em Acompanhamento como o próximo `P-xx`, situação `A fazer`.
 
 A aba **Financeiro** soma os créditos da coluna **Créditos estimados** em Realizadas (R$ 30 por crédito, ou o valor da célula `Valor por crédito` em Pagamentos) e desconta os pagamentos ativos.
+
+A aba **Campanhas** mostra o tráfego pago. Os criativos das campanhas com status Ativa vêm da aba **Criativos**, cruzando Conta e Campanha com o mesmo texto da aba Campanhas. Se a aba Criativos ainda não existir, a tela de campanhas segue igual.

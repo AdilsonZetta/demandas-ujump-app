@@ -1476,6 +1476,145 @@ html.show-splash .splash { display: grid; }
 .camp-status.is-ativa { background: #12351f; color: #b7f0c8; }
 .camp-status.is-pausada { background: #3a2a10; color: #ffd59a; }
 .camp-status.is-concluida, .camp-status.is-outro { background: #2c2c2e; color: #d1d1d6; }
+.camp-creatives {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.camp-creatives-label {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.camp-creative + .camp-creative { margin-top: 12px; }
+.camp-creative-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.camp-creative-name {
+  min-width: 0;
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.camp-creative-kind { flex: 0 0 auto; }
+.camp-creative-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #000;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.camp-creative-image,
+.camp-creative-video {
+  display: block;
+  width: 100%;
+  max-height: 280px;
+  object-fit: contain;
+  background: #000;
+}
+.camp-creative-image { cursor: pointer; }
+.camp-creative-expand {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(28, 28, 30, 0.82);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  backdrop-filter: blur(10px);
+}
+.camp-creative-frame.is-video .camp-creative-expand { bottom: 44px; }
+.camp-carousel {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+}
+.camp-carousel-card {
+  flex: 0 0 78%;
+  scroll-snap-align: start;
+  min-width: 0;
+}
+.creative-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 36;
+  display: grid;
+  place-items: center;
+  padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+}
+.creative-lightbox[hidden] { display: none !important; }
+.creative-lightbox-backdrop {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(12px);
+}
+.creative-lightbox-panel {
+  position: relative;
+  width: min(430px, 100%);
+  max-height: 100%;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+}
+.creative-lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.creative-lightbox-bar p {
+  min-width: 0;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.creative-lightbox-close {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+  color: #111;
+  font-size: 14px;
+  font-weight: 500;
+}
+.creative-lightbox-media {
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+.creative-lightbox-media img,
+.creative-lightbox-media video {
+  display: block;
+  width: 100%;
+  max-height: min(78dvh, 720px);
+  object-fit: contain;
+  border-radius: 16px;
+  background: #000;
+}
 @media (min-width: 840px) {
   .app.is-calendario { width: min(720px, 100%); }
 }

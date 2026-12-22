@@ -165,6 +165,9 @@ async function testLiveSheet() {
   assert.strictEqual(books.rate, 30);
   assert.ok(books.credits >= 11);
   assert.strictEqual(books.due, Math.round(books.credits * 30 * 100) / 100);
+  const creativesLive = L.parseCreatives(await load("Criativos"));
+  if (!creativesLive.headerFound) assert.deepStrictEqual(creativesLive.items, []);
+  else assert.ok(Array.isArray(creativesLive.items));
   const pay = L.parsePayments(await load("Pagamentos"));
   assert.strictEqual(pay.headerFound, true);
   const pg = pay.items.filter(function (item) { return item.id === "PG-01"; })[0];
@@ -529,6 +532,52 @@ function testCampaigns() {
   assert.strictEqual(parsed.items[0].account, "");
 }
 
+function testCreatives() {
+  const missing = L.parseCreatives({
+    cols: [{ label: "Controle de créditos UJUMP" }, { label: "" }],
+    rows: [row(["Resumo", "x"])],
+  });
+  assert.strictEqual(missing.headerFound, false);
+  assert.deepStrictEqual(missing.items, []);
+  const empty = L.parseCreatives(campaignTable(
+    ["Conta", "Campanha", "Anuncio", "Tipo_Midia", "Url_Midia", "Url_Capa", "Ordem", "Atualizado_em"],
+    []
+  ));
+  assert.strictEqual(empty.headerFound, true);
+  assert.deepStrictEqual(empty.items, []);
+  const parsed = L.parseCreatives(campaignTable(
+    ["Conta", "Campanha", "Anuncio", "Tipo_Midia", "Url_Midia", "Url_Capa", "Ordem", "Atualizado_em"],
+    [
+      row(["CA - UjumpPark", "Férias Ujump — Carrossel", "Card 1", "carrossel", "https://cdn.example/a.jpg", "", 2, "22/12/2026 10:00"]),
+      row(["CA - UjumpPark", "Férias Ujump — Carrossel", "Card 1", "carrossel", "https://cdn.example/b.jpg", "", 1, "22/12/2026 10:00"]),
+      row(["CA - UjumpPark", "Clube Ujump — Vídeo Tutorial", "Tutorial", "video", "https://cdn.example/v.mp4", "https://cdn.example/v.jpg", 1, "22/12/2026 10:00"]),
+      row(["CA - UjumpPark", "Passe Livre", "Feed", "imagem", "https://cdn.example/p.webp", "", 1, "22/12/2026 10:00"]),
+      row(["CA5", "Evento", "Zap", "imagem", "javascript:alert(1)", "", 1, ""]),
+      row(["CA - UjumpPark", "Vendas de ingressos", "Pausada", "imagem", "https://cdn.example/old.jpg", "", 1, ""]),
+    ]
+  ));
+  assert.strictEqual(parsed.headerFound, true);
+  assert.strictEqual(parsed.items.length, 5);
+  const carousel = L.groupCreativeAds(L.creativesForCampaign(parsed.items, "CA - UjumpPark", "Férias Ujump — Carrossel"));
+  assert.strictEqual(carousel.length, 1);
+  assert.strictEqual(carousel[0].media, "carrossel");
+  assert.deepStrictEqual(carousel[0].cards.map(function (card) { return card.mediaUrl; }), [
+    "https://cdn.example/b.jpg",
+    "https://cdn.example/a.jpg",
+  ]);
+  const video = L.creativesForCampaign(parsed.items, "CA - UjumpPark", "Clube Ujump — Vídeo Tutorial");
+  assert.strictEqual(video.length, 1);
+  assert.strictEqual(video[0].media, "video");
+  assert.strictEqual(video[0].coverUrl, "https://cdn.example/v.jpg");
+  assert.strictEqual(L.creativesForCampaign(parsed.items, "CA5", "Evento").length, 0);
+  assert.strictEqual(L.creativesForCampaign(parsed.items, "CA - UjumpPark", "Evento").length, 0);
+  const wiped = L.parseCreatives(campaignTable(
+    ["Conta", "Campanha", "Anuncio", "Tipo_Midia", "Url_Midia", "Url_Capa", "", "Atualizado_em"],
+    [row(["CA - UjumpPark", "Passe Livre", "Feed", "imagem", "https://cdn.example/p.webp", "", 3, "22/12/2026 10:00"])]
+  ));
+  assert.strictEqual(wiped.items[0].order, 3);
+}
+
 function testCalendar() {
   const entries = L.calendarEntries([
     { id: "P-1", title: "Feita", status: "Concluído", closed: true, dueRaw: "10/12/2026", registered: "01/12/2026", system: "Ubox" },
@@ -562,6 +611,7 @@ function testCalendar() {
   testCompetence();
   testListFilters();
   testCampaigns();
+  testCreatives();
   testCalendar();
   testTitleRowBeforeHeaders();
   testSummary();
