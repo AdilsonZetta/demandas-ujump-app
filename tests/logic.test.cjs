@@ -576,6 +576,22 @@ function testCreatives() {
     [row(["CA - UjumpPark", "Passe Livre", "Feed", "imagem", "https://cdn.example/p.webp", "", 3, "22/12/2026 10:00"])]
   ));
   assert.strictEqual(wiped.items[0].order, 3);
+  const hosted = L.parseCreatives(campaignTable(
+    ["Conta", "Campanha", "Anuncio", "Tipo_Midia", "Url_Midia", "Url_Capa", "Ordem", "Atualizado_em", "Arquivo"],
+    [row([
+      "CA - UjumpPark",
+      "Clube Ujump — Vídeo Tutorial",
+      "Tutorial",
+      "video",
+      "https://ijjhtfryawtjoxvprjix.supabase.co/storage/v1/object/public/ujump-anexos/criativos-campanhas/v_b0eade052b0b.mp4",
+      "https://ijjhtfryawtjoxvprjix.supabase.co/storage/v1/object/public/ujump-anexos/criativos-campanhas/p_b0eade052b0b.jpg",
+      1,
+      "22/12/2026 10:49",
+      "v_b0eade052b0b.mp4",
+    ])]
+  ));
+  assert.strictEqual(hosted.items[0].mediaUrl, "https://adilsonzetta.github.io/demandas-ujump-app/criativos/v_b0eade052b0b.mp4");
+  assert.strictEqual(hosted.items[0].coverUrl, "https://adilsonzetta.github.io/demandas-ujump-app/criativos/p_b0eade052b0b.jpg");
 }
 
 function testCalendar() {

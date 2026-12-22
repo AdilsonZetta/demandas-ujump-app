@@ -3006,6 +3006,14 @@
     return card;
   }
 
+  function creativeSrc(url) {
+    var file = logic.creativeAssetName(url);
+    if (file && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+      return new URL("criativos/" + file, location.href).href;
+    }
+    return url;
+  }
+
   function creativeKindLabel(kind) {
     if (kind === "video") return "Vídeo";
     if (kind === "carrossel") return "Carrossel";
@@ -3043,17 +3051,17 @@
     var kind = cardMediaKind(card, card.media);
     if (kind === "video") {
       var video = document.createElement("video");
-      video.src = card.mediaUrl;
+      video.src = creativeSrc(card.mediaUrl);
       video.controls = true;
       video.playsInline = true;
       video.setAttribute("playsinline", "");
       video.setAttribute("webkit-playsinline", "");
       video.preload = "metadata";
-      if (card.coverUrl) video.poster = card.coverUrl;
+      if (card.coverUrl) video.poster = creativeSrc(card.coverUrl);
       media.appendChild(video);
     } else {
       var image = document.createElement("img");
-      image.src = card.mediaUrl;
+      image.src = creativeSrc(card.mediaUrl);
       image.alt = title || card.ad || "Criativo";
       media.appendChild(image);
     }
@@ -3068,19 +3076,19 @@
     if (kind === "video") {
       var video = document.createElement("video");
       video.className = "camp-creative-video";
-      video.src = card.mediaUrl;
+      video.src = creativeSrc(card.mediaUrl);
       video.controls = true;
       video.playsInline = true;
       video.setAttribute("playsinline", "");
       video.setAttribute("webkit-playsinline", "");
       video.preload = "none";
-      if (card.coverUrl) video.poster = card.coverUrl;
+      if (card.coverUrl) video.poster = creativeSrc(card.coverUrl);
       video.setAttribute("aria-label", title || "Vídeo do anúncio");
       frame.appendChild(video);
     } else {
       var image = document.createElement("img");
       image.className = "camp-creative-image";
-      image.src = card.mediaUrl;
+      image.src = creativeSrc(card.mediaUrl);
       image.alt = title || "Imagem do anúncio";
       image.loading = "lazy";
       image.decoding = "async";

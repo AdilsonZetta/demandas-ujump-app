@@ -1270,8 +1270,29 @@
     });
   }
 
+  var CREATIVE_PAGES_BASE = "https://adilsonzetta.github.io/demandas-ujump-app/criativos/";
+
+  function creativeAssetName(text) {
+    var match = /(?:^|\/)((?:i|v|p)_[A-Za-z0-9]+\.(?:jpe?g|webp|mp4))(?:\?|#|$)/i.exec(String(text || "").trim());
+    return match ? match[1] : "";
+  }
+
+  function pagesCreativeUrl(file) {
+    return file ? CREATIVE_PAGES_BASE + file : "";
+  }
+
   function publicMediaUrl(text) {
     var value = String(text || "").trim();
+    if (!value) return "";
+    var file = creativeAssetName(value);
+    if (file) {
+      if (/^https:\/\/adilsonzetta\.github\.io\/demandas-ujump-app\/criativos\//i.test(value)) {
+        return pagesCreativeUrl(file);
+      }
+      if (/supabase\.co\/.+\/criativos-campanhas\//i.test(value) || /^criativos\//i.test(value) || /^[ivp]_/i.test(value)) {
+        return pagesCreativeUrl(file);
+      }
+    }
     if (!/^https?:\/\//i.test(value)) return "";
     return value;
   }
@@ -1299,6 +1320,7 @@
       coverUrl: find(function (label) { return label === "url_capa" || label === "url capa" || label.indexOf("url_capa") !== -1 || label.indexOf("url capa") !== -1; }),
       order: find(function (label) { return label === "ordem"; }),
       updated: find(function (label) { return label.indexOf("atualizado") !== -1; }),
+      file: find(function (label) { return label === "arquivo"; }),
     };
     if (cols.campaign >= 0) {
       var offsets = { ad: 1, media: 2, mediaUrl: 3, coverUrl: 4, order: 5, updated: 6 };
@@ -1326,17 +1348,23 @@
       function at(col) { return col >= 0 ? cells[col] : null; }
       var campaign = cellText(at(map.campaign));
       var mediaUrl = publicMediaUrl(cellText(at(map.mediaUrl)));
+      if (!mediaUrl && map.file >= 0) mediaUrl = publicMediaUrl(cellText(at(map.file)));
       if (!campaign || fold(campaign) === "campanha") return;
       if (!mediaUrl) return;
       var media = creativeMediaKind(cellText(at(map.media)), mediaUrl);
       var order = map.order >= 0 ? rawNumber(at(map.order)) : 0;
+      var coverUrl = publicMediaUrl(cellText(at(map.coverUrl)));
+      if (!coverUrl && media === "video") {
+        var videoFile = creativeAssetName(mediaUrl);
+        if (/^v_/i.test(videoFile)) coverUrl = pagesCreativeUrl(videoFile.replace(/^v_/i, "p_").replace(/\.mp4$/i, ".jpg"));
+      }
       items.push({
         account: map.account >= 0 ? cellText(at(map.account)) : "",
         campaign: campaign,
         ad: map.ad >= 0 ? cellText(at(map.ad)) : "",
         media: media,
         mediaUrl: mediaUrl,
-        coverUrl: publicMediaUrl(cellText(at(map.coverUrl))),
+        coverUrl: coverUrl,
         order: order > 0 ? order : index + 1,
         updated: map.updated >= 0 ? rawStamp(at(map.updated)) : "",
       });
@@ -1478,6 +1506,8 @@
     formatRatio: formatRatio,
     parseCampaigns: parseCampaigns,
     parseCreatives: parseCreatives,
+    creativeAssetName: creativeAssetName,
+    pagesCreativeUrl: pagesCreativeUrl,
     creativesForCampaign: creativesForCampaign,
     groupCreativeAds: groupCreativeAds,
     filterCampaigns: filterCampaigns,

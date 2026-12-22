@@ -205,6 +205,7 @@ self.addEventListener("fetch", function (event) {
     event.respondWith(networkFirstSheet(event.request));
     return;
   }
+  if (url.pathname.indexOf("/criativos/") !== -1) return;
   if (isShellPath(url)) {
     event.respondWith(networkFirstShell(event.request));
   }
