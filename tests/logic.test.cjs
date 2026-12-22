@@ -530,6 +530,23 @@ function testCampaigns() {
   assert.strictEqual(split[1].account, "Ubox Ads");
   assert.strictEqual(L.filterCampaigns(accounts.items, "todos", "todos", today, { account: "Ubox Ads" }).length, 1);
   assert.strictEqual(parsed.items[0].account, "");
+  const mixedStatus = L.parseCampaigns(campaignTable(
+    ["Data", "Conta", "Campanha", "Tipo", "Status", "Investimento", "Impressoes", "Alcance", "Cliques", "Vendas", "Receita", "Leads_WhatsApp", "Atualizado_em"],
+    [
+      row(["10/12/2026", "Ujump Ads", "Site Black", "Vendas", "Pausada", 30, 100, 80, 4, 0, 0, 0, "12/12/2026 09:10"]),
+      row(["11/12/2026", "Ujump Ads", "Site Black", "Vendas", "Ativa", 70, 200, 160, 8, 1, 90, 0, "12/12/2026 09:10"]),
+      row(["11/12/2026", "Ujump Ads", "Zap Dezembro", "Mensagens", "Pausada", 80, 900, 400, 30, 0, 0, 4, "12/12/2026 09:10"]),
+      row(["11/12/2026", "Ubox Ads", "Site Black", "Vendas", "Pausada", 40, 100, 80, 10, 1, 80, 0, "12/12/2026 09:10"]),
+    ]
+  ));
+  const activeRows = L.filterActiveCampaigns(mixedStatus.items);
+  assert.strictEqual(activeRows.length, 2);
+  assert.strictEqual(activeRows[0].name, "Site Black");
+  assert.strictEqual(activeRows[0].account, "Ujump Ads");
+  assert.strictEqual(activeRows[1].status, "ativa");
+  assert.strictEqual(L.campaignSummary(activeRows).spend, 100);
+  assert.strictEqual(L.campaignGroups(activeRows).length, 1);
+  assert.strictEqual(L.campaignGroups(activeRows)[0].status, "ativa");
 }
 
 function testCreatives() {

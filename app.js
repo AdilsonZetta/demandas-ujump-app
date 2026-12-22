@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v35";
+  var SHELL_VERSION = "ujump-shell-v36";
   var ATTACH_MAX_BYTES = 50 * 1024 * 1024;
   var ATTACH_ACCEPT = "image/*,application/pdf,video/*";
   var logic = window.UjumpLogic;
@@ -2802,6 +2802,10 @@
     return "todos";
   }
 
+  function campaignActiveOnlyChoice() {
+    return savedValue("campaignActiveOnly", "ujump-campaign-active") === "1";
+  }
+
   function formatCount(value) {
     return String(Math.round(Number(value) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   }
@@ -3157,6 +3161,7 @@
     var periodCustom = period !== periodDefault;
     var typeCustom = type !== "todos";
     var accountCustom = account !== "todos";
+    var activeOnly = campaignActiveOnlyChoice();
     if (period === "custom") {
       var defaults = logic.defaultCampaignRange(all, logic.saoPauloToday());
       if (!savedValue("campaignFrom", "ujump-campaign-from")) rememberValue("campaignFrom", "ujump-campaign-from", defaults.from);
@@ -3201,12 +3206,13 @@
         renderCampanhas();
       }));
     }
-    var bar = filterBar(selects, false, periodCustom || typeCustom || accountCustom, function () {
+    var bar = filterBar(selects, false, periodCustom || typeCustom || accountCustom || activeOnly, function () {
       rememberValue("campaignPeriod", "ujump-campaign-period", "");
       rememberValue("campaignType", "ujump-campaign-type", "todos");
       rememberValue("campaignAccount", "ujump-campaign-account", "todos");
       rememberValue("campaignFrom", "ujump-campaign-from", "");
       rememberValue("campaignTo", "ujump-campaign-to", "");
+      rememberValue("campaignActiveOnly", "ujump-campaign-active", "");
       state.campaignDay = -1;
       renderCampanhas();
     });
@@ -3242,6 +3248,19 @@
         else bar.appendChild(note);
       }
     }
+    var activeToggle = document.createElement("button");
+    activeToggle.type = "button";
+    activeToggle.className = "camp-active-toggle" + (activeOnly ? " is-on" : "");
+    activeToggle.textContent = "Só campanhas ativas";
+    activeToggle.setAttribute("aria-pressed", activeOnly ? "true" : "false");
+    activeToggle.addEventListener("click", function () {
+      rememberValue("campaignActiveOnly", "ujump-campaign-active", activeOnly ? "" : "1");
+      state.campaignDay = -1;
+      renderCampanhas();
+    });
+    var clearFilters = bar.querySelector(".filter-clear");
+    if (clearFilters) bar.insertBefore(activeToggle, clearFilters);
+    else bar.appendChild(activeToggle);
     els.list.appendChild(bar);
     if (!state.model.campaignsReady) {
       els.list.appendChild(emptyState("A aba Campanhas ainda não está na planilha.", "Os números entram aqui quando a aba for publicada."));
@@ -3258,6 +3277,15 @@
       els.list.appendChild(emptyState("Nenhuma campanha neste período.", "Troque o período ou o tipo."));
       els.live.textContent = "Nenhuma campanha no filtro";
       return;
+    }
+    if (activeOnly) {
+      rows = logic.filterActiveCampaigns(rows);
+      if (!rows.length) {
+        els.list.appendChild(emptyState("Nenhuma campanha ativa neste período.", "Desligue o filtro de ativas ou troque o período."));
+        els.live.textContent = "Nenhuma campanha ativa no filtro";
+        return;
+      }
+      els.list.appendChild(el("p", "camp-active-note", "Resumo, gráfico e lista mostram só as campanhas ativas."));
     }
     var summary = logic.campaignSummary(rows);
     var audienceLabel = summary.reach > 0 ? "Alcance" : "Impressões";
