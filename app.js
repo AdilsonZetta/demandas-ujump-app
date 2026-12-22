@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v34";
+  var SHELL_VERSION = "ujump-shell-v35";
   var ATTACH_MAX_BYTES = 50 * 1024 * 1024;
   var ATTACH_ACCEPT = "image/*,application/pdf,video/*";
   var logic = window.UjumpLogic;
@@ -188,6 +188,8 @@
       campaigns: model.campaigns || [],
       campaignsReady: !!model.campaignsReady,
       campaignsUpdated: model.campaignsUpdated || "",
+      creatives: model.creatives || [],
+      creativesReady: !!model.creativesReady,
       creditRate: model.creditRate != null ? model.creditRate : (model.summary && model.summary.creditRate != null ? model.summary.creditRate : null),
       updated: model.updated || (model.summary && model.summary.updated) || "",
       savedAt: model.savedAt || null,
@@ -279,7 +281,13 @@
     } catch (e) {
       campaignTable = null;
     }
-    return withCampaigns(withLog(withPayments(withDoneLog(withRequests(buildModel(summaryTable, demandTable), requestTable), doneTable), paymentTable), logTable), campaignTable);
+    var creativeTable = null;
+    try {
+      creativeTable = await loadSheet("Criativos");
+    } catch (e) {
+      creativeTable = null;
+    }
+    return withCreatives(withCampaigns(withLog(withPayments(withDoneLog(withRequests(buildModel(summaryTable, demandTable), requestTable), doneTable), paymentTable), logTable), campaignTable), creativeTable);
   }
 
   function withCampaigns(model, table) {
@@ -287,6 +295,13 @@
     model.campaigns = parsed.headerFound ? parsed.items : [];
     model.campaignsReady = parsed.headerFound;
     model.campaignsUpdated = parsed.updated || "";
+    return model;
+  }
+
+  function withCreatives(model, table) {
+    var parsed = table ? logic.parseCreatives(table) : { items: [], headerFound: false };
+    model.creatives = parsed.headerFound ? parsed.items : [];
+    model.creativesReady = parsed.headerFound;
     return model;
   }
 
@@ -327,6 +342,7 @@
       payments: model.payments || [],
       log: model.log || [],
       campaigns: model.campaigns || [],
+      creatives: model.creatives || [],
       summary: model.summary || {},
       creditRate: model.creditRate,
       offline: !!state.offline,
@@ -2982,8 +2998,147 @@
       add("CPC", moneyOrDash(group.cpc));
     }
     body.appendChild(metrics);
+    if (group.status === "ativa") {
+      var ads = logic.groupCreativeAds(logic.creativesForCampaign((state.model && state.model.creatives) || [], group.account, group.name));
+      if (ads.length) body.appendChild(creativePreviewBlock(ads, group));
+    }
     card.appendChild(body);
     return card;
+  }
+
+  function creativeSrc(url) {
+    var file = logic.creativeAssetName(url);
+    if (file && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+      return new URL("criativos/" + file, location.href).href;
+    }
+    return url;
+  }
+
+  function creativeKindLabel(kind) {
+    if (kind === "video") return "Vídeo";
+    if (kind === "carrossel") return "Carrossel";
+    return "Imagem";
+  }
+
+  function cardMediaKind(card, adMedia) {
+    if (card.media === "video" || card.media === "imagem") return card.media;
+    if (adMedia === "video") return "video";
+    var lower = String(card.mediaUrl || "").toLowerCase();
+    if (/\.(mp4|webm|mov)(\?|#|$)/.test(lower)) return "video";
+    return "imagem";
+  }
+
+  function closeCreativeLightbox() {
+    var box = $("creative-lightbox");
+    var media = $("creative-lightbox-media");
+    if (!box || box.hidden) return;
+    if (media) {
+      media.querySelectorAll("video").forEach(function (video) {
+        try { video.pause(); } catch (e) { /* ignore */ }
+      });
+      media.replaceChildren();
+    }
+    box.hidden = true;
+  }
+
+  function openCreativeLightbox(card, title) {
+    var box = $("creative-lightbox");
+    var media = $("creative-lightbox-media");
+    var heading = $("creative-lightbox-title");
+    if (!box || !media || !card) return;
+    media.replaceChildren();
+    if (heading) heading.textContent = title || card.ad || "Criativo";
+    var kind = cardMediaKind(card, card.media);
+    if (kind === "video") {
+      var video = document.createElement("video");
+      video.src = creativeSrc(card.mediaUrl);
+      video.controls = true;
+      video.playsInline = true;
+      video.setAttribute("playsinline", "");
+      video.setAttribute("webkit-playsinline", "");
+      video.preload = "metadata";
+      if (card.coverUrl) video.poster = creativeSrc(card.coverUrl);
+      media.appendChild(video);
+    } else {
+      var image = document.createElement("img");
+      image.src = creativeSrc(card.mediaUrl);
+      image.alt = title || card.ad || "Criativo";
+      media.appendChild(image);
+    }
+    box.hidden = false;
+    var close = $("creative-lightbox-close");
+    if (close) close.focus();
+  }
+
+  function creativeMediaNode(card, adMedia, title) {
+    var kind = cardMediaKind(card, adMedia);
+    var frame = el("div", "camp-creative-frame is-" + kind);
+    if (kind === "video") {
+      var video = document.createElement("video");
+      video.className = "camp-creative-video";
+      video.src = creativeSrc(card.mediaUrl);
+      video.controls = true;
+      video.playsInline = true;
+      video.setAttribute("playsinline", "");
+      video.setAttribute("webkit-playsinline", "");
+      video.preload = "none";
+      if (card.coverUrl) video.poster = creativeSrc(card.coverUrl);
+      video.setAttribute("aria-label", title || "Vídeo do anúncio");
+      frame.appendChild(video);
+    } else {
+      var image = document.createElement("img");
+      image.className = "camp-creative-image";
+      image.src = creativeSrc(card.mediaUrl);
+      image.alt = title || "Imagem do anúncio";
+      image.loading = "lazy";
+      image.decoding = "async";
+      frame.appendChild(image);
+    }
+    var expand = document.createElement("button");
+    expand.type = "button";
+    expand.className = "camp-creative-expand";
+    expand.setAttribute("aria-label", "Abrir criativo maior");
+    expand.textContent = "Ampliar";
+    expand.addEventListener("click", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      openCreativeLightbox(card, title);
+    });
+    frame.appendChild(expand);
+    if (kind !== "video") {
+      frame.addEventListener("click", function () {
+        openCreativeLightbox(card, title);
+      });
+    }
+    return frame;
+  }
+
+  function creativePreviewBlock(ads, group) {
+    var wrap = el("div", "camp-creatives");
+    wrap.appendChild(el("p", "camp-creatives-label", ads.length === 1 ? "Criativo" : "Criativos"));
+    ads.forEach(function (ad) {
+      var block = el("div", "camp-creative");
+      var head = el("div", "camp-creative-head");
+      head.appendChild(el("p", "camp-creative-name", ad.ad || group.name));
+      head.appendChild(el("p", "badge camp-creative-kind", creativeKindLabel(ad.media)));
+      block.appendChild(head);
+      var title = (ad.ad || group.name) + " · " + creativeKindLabel(ad.media);
+      if (ad.media === "carrossel" || ad.cards.length > 1) {
+        var rail = el("div", "camp-carousel");
+        rail.setAttribute("role", "list");
+        ad.cards.forEach(function (card, index) {
+          var slide = el("div", "camp-carousel-card");
+          slide.setAttribute("role", "listitem");
+          slide.appendChild(creativeMediaNode(card, ad.media, title + " · " + (index + 1)));
+          rail.appendChild(slide);
+        });
+        block.appendChild(rail);
+      } else {
+        block.appendChild(creativeMediaNode(ad.cards[0], ad.media, title));
+      }
+      wrap.appendChild(block);
+    });
+    return wrap;
   }
 
   function renderCampanhas() {
@@ -4853,6 +5008,11 @@
     $("update-now").addEventListener("click", applyPublishedUpdate);
     $("update-later").addEventListener("click", dismissUpdatePrompt);
     $("update-backdrop").addEventListener("click", dismissUpdatePrompt);
+    $("creative-lightbox-close").addEventListener("click", closeCreativeLightbox);
+    $("creative-lightbox-backdrop").addEventListener("click", closeCreativeLightbox);
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") closeCreativeLightbox();
+    });
     document.querySelectorAll("#pay-modal .pay-pills [data-cents]").forEach(function (button) {
       button.addEventListener("click", function () {
         setPayCents(Number(button.getAttribute("data-cents")));

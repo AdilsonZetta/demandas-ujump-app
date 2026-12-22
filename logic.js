@@ -1270,6 +1270,138 @@
     });
   }
 
+  var CREATIVE_PAGES_BASE = "https://adilsonzetta.github.io/demandas-ujump-app/criativos/";
+
+  function creativeAssetName(text) {
+    var match = /(?:^|\/)((?:i|v|p)_[A-Za-z0-9]+\.(?:jpe?g|webp|mp4))(?:\?|#|$)/i.exec(String(text || "").trim());
+    return match ? match[1] : "";
+  }
+
+  function pagesCreativeUrl(file) {
+    return file ? CREATIVE_PAGES_BASE + file : "";
+  }
+
+  function publicMediaUrl(text) {
+    var value = String(text || "").trim();
+    if (!value) return "";
+    var file = creativeAssetName(value);
+    if (file) {
+      if (/^https:\/\/adilsonzetta\.github\.io\/demandas-ujump-app\/criativos\//i.test(value)) {
+        return pagesCreativeUrl(file);
+      }
+      if (/supabase\.co\/.+\/criativos-campanhas\//i.test(value) || /^criativos\//i.test(value) || /^[ivp]_/i.test(value)) {
+        return pagesCreativeUrl(file);
+      }
+    }
+    if (!/^https?:\/\//i.test(value)) return "";
+    return value;
+  }
+
+  function creativeMediaKind(text, url) {
+    var folded = fold(text);
+    if (folded.indexOf("carross") !== -1) return "carrossel";
+    if (folded.indexOf("video") !== -1) return "video";
+    if (folded.indexOf("imag") !== -1) return "imagem";
+    var lower = String(url || "").toLowerCase();
+    if (/\.(mp4|webm|mov)(\?|#|$)/.test(lower)) return "video";
+    return "imagem";
+  }
+
+  function creativeColumns(headers) {
+    function find(test) {
+      return columnIndex(headers, test);
+    }
+    var cols = {
+      account: find(function (label) { return label === "conta"; }),
+      campaign: find(function (label) { return label === "campanha" || label.indexOf("campanha") === 0; }),
+      ad: find(function (label) { return label === "anuncio" || label.indexOf("anuncio") === 0; }),
+      media: find(function (label) { return label === "tipo_midia" || label === "tipo midia" || label.indexOf("tipo_midia") !== -1 || label.indexOf("tipo midia") !== -1; }),
+      mediaUrl: find(function (label) { return label === "url_midia" || label === "url midia" || label.indexOf("url_midia") !== -1 || label.indexOf("url midia") !== -1; }),
+      coverUrl: find(function (label) { return label === "url_capa" || label === "url capa" || label.indexOf("url_capa") !== -1 || label.indexOf("url capa") !== -1; }),
+      order: find(function (label) { return label === "ordem"; }),
+      updated: find(function (label) { return label.indexOf("atualizado") !== -1; }),
+      file: find(function (label) { return label === "arquivo"; }),
+    };
+    if (cols.campaign >= 0) {
+      var offsets = { ad: 1, media: 2, mediaUrl: 3, coverUrl: 4, order: 5, updated: 6 };
+      Object.keys(offsets).forEach(function (key) {
+        if (cols[key] >= 0) return;
+        var index = cols.campaign + offsets[key];
+        if (index < 0 || index >= headers.length) return;
+        if (fold(headers[index])) return;
+        cols[key] = index;
+      });
+      if (cols.account < 0 && cols.campaign > 0 && !fold(headers[cols.campaign - 1])) cols.account = cols.campaign - 1;
+    }
+    return cols;
+  }
+
+  function parseCreatives(table) {
+    var headers = ((table && table.cols) || []).map(function (col) {
+      return col && col.label ? String(col.label).trim() : "";
+    });
+    var map = creativeColumns(headers);
+    if (map.campaign < 0 || map.mediaUrl < 0) return { items: [], headerFound: false };
+    var items = [];
+    ((table && table.rows) || []).forEach(function (row, index) {
+      var cells = (row && row.c) || [];
+      function at(col) { return col >= 0 ? cells[col] : null; }
+      var campaign = cellText(at(map.campaign));
+      var mediaUrl = publicMediaUrl(cellText(at(map.mediaUrl)));
+      if (!mediaUrl && map.file >= 0) mediaUrl = publicMediaUrl(cellText(at(map.file)));
+      if (!campaign || fold(campaign) === "campanha") return;
+      if (!mediaUrl) return;
+      var media = creativeMediaKind(cellText(at(map.media)), mediaUrl);
+      var order = map.order >= 0 ? rawNumber(at(map.order)) : 0;
+      var coverUrl = publicMediaUrl(cellText(at(map.coverUrl)));
+      if (!coverUrl && media === "video") {
+        var videoFile = creativeAssetName(mediaUrl);
+        if (/^v_/i.test(videoFile)) coverUrl = pagesCreativeUrl(videoFile.replace(/^v_/i, "p_").replace(/\.mp4$/i, ".jpg"));
+      }
+      items.push({
+        account: map.account >= 0 ? cellText(at(map.account)) : "",
+        campaign: campaign,
+        ad: map.ad >= 0 ? cellText(at(map.ad)) : "",
+        media: media,
+        mediaUrl: mediaUrl,
+        coverUrl: coverUrl,
+        order: order > 0 ? order : index + 1,
+        updated: map.updated >= 0 ? rawStamp(at(map.updated)) : "",
+      });
+    });
+    return { items: items, headerFound: true };
+  }
+
+  function creativesForCampaign(items, account, name) {
+    var wantedAccount = String(account || "");
+    var wantedName = String(name || "");
+    return (items || []).filter(function (item) {
+      return item && item.account === wantedAccount && item.campaign === wantedName;
+    });
+  }
+
+  function groupCreativeAds(items) {
+    var map = {};
+    var keys = [];
+    (items || []).forEach(function (item, index) {
+      var key = item.ad ? item.ad : "#" + index;
+      if (!map[key]) {
+        map[key] = { ad: item.ad || "", media: item.media, cards: [] };
+        keys.push(key);
+      }
+      map[key].cards.push(item);
+      if (item.media === "carrossel" || map[key].cards.length > 1) map[key].media = "carrossel";
+    });
+    return keys.map(function (key) {
+      var ad = map[key];
+      ad.cards = ad.cards.slice().sort(function (a, b) {
+        return (a.order || 0) - (b.order || 0);
+      });
+      if (ad.cards.length === 1 && ad.cards[0].media !== "carrossel") ad.media = ad.cards[0].media;
+      return ad;
+    });
+  }
+
   function campaignUpdated(items) {
     var best = "";
     var bestValue = 0;
@@ -1373,6 +1505,11 @@
     formatBRL: formatBRL,
     formatRatio: formatRatio,
     parseCampaigns: parseCampaigns,
+    parseCreatives: parseCreatives,
+    creativeAssetName: creativeAssetName,
+    pagesCreativeUrl: pagesCreativeUrl,
+    creativesForCampaign: creativesForCampaign,
+    groupCreativeAds: groupCreativeAds,
     filterCampaigns: filterCampaigns,
     campaignMonths: campaignMonths,
     campaignAccounts: campaignAccounts,
