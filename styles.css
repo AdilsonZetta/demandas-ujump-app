@@ -1461,6 +1461,28 @@ html.show-splash .splash { display: grid; }
   line-height: 1.35;
 }
 .filter-bar.has-account > .filter-select:nth-child(3) { grid-column: 1 / -1; }
+.camp-active-toggle {
+  grid-column: 1 / -1;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 20px;
+  background: #1c1c1e;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+}
+.camp-active-toggle.is-on {
+  border-color: #0a84ff;
+  color: #0a84ff;
+}
+.camp-active-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
 .camp-metrics {
   display: grid;
   grid-template-columns: 1fr auto;

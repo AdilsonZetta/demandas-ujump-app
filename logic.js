@@ -1270,6 +1270,22 @@
     });
   }
 
+  function campaignPairKey(item) {
+    var account = (item && item.account) || "";
+    var name = (item && item.name) || "Sem nome";
+    return (account ? account + "\n" : "") + name;
+  }
+
+  function filterActiveCampaigns(items) {
+    var keep = {};
+    campaignGroups(items).forEach(function (group) {
+      if (group.status === "ativa") keep[campaignPairKey(group)] = true;
+    });
+    return (items || []).filter(function (item) {
+      return keep[campaignPairKey(item)];
+    });
+  }
+
   var CREATIVE_PAGES_BASE = "https://adilsonzetta.github.io/demandas-ujump-app/criativos/";
 
   function creativeAssetName(text) {
@@ -1519,6 +1535,7 @@
     campaignSummary: campaignSummary,
     campaignDays: campaignDays,
     campaignGroups: campaignGroups,
+    filterActiveCampaigns: filterActiveCampaigns,
     campaignUpdated: campaignUpdated,
     campaignStampLabel: campaignStampLabel,
     calendarEntries: calendarEntries,
