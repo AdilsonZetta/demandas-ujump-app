@@ -1525,8 +1525,8 @@ html.show-splash .splash { display: grid; }
 .camp-creative-image { cursor: pointer; }
 .camp-creative-expand {
   position: absolute;
+  top: 8px;
   right: 8px;
-  bottom: 8px;
   min-height: 32px;
   padding: 0 10px;
   border: 0;
@@ -1537,7 +1537,6 @@ html.show-splash .splash { display: grid; }
   font-weight: 500;
   backdrop-filter: blur(10px);
 }
-.camp-creative-frame.is-video .camp-creative-expand { bottom: 44px; }
 .camp-carousel {
   display: flex;
   gap: 10px;

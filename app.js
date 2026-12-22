@@ -188,6 +188,8 @@
       campaigns: model.campaigns || [],
       campaignsReady: !!model.campaignsReady,
       campaignsUpdated: model.campaignsUpdated || "",
+      creatives: model.creatives || [],
+      creativesReady: !!model.creativesReady,
       creditRate: model.creditRate != null ? model.creditRate : (model.summary && model.summary.creditRate != null ? model.summary.creditRate : null),
       updated: model.updated || (model.summary && model.summary.updated) || "",
       savedAt: model.savedAt || null,
