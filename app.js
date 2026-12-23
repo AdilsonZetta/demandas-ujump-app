@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v36";
+  var SHELL_VERSION = "ujump-shell-v37";
   var ATTACH_MAX_BYTES = 50 * 1024 * 1024;
   var ATTACH_ACCEPT = "image/*,application/pdf,video/*";
   var logic = window.UjumpLogic;
@@ -3174,6 +3174,7 @@
     els.resultMeta.hidden = false;
     els.resultMeta.textContent = stamp ? "Última atualização: " + stamp : "Sem atualização das campanhas";
     els.list.replaceChildren();
+    els.list.appendChild(el("p", "camp-refresh-note", "Campanhas e criativos são atualizados todos os dias às 9h (horário de Brasília)."));
     var periodOptions = [{ id: "7", label: "Últimos 7 dias" }, { id: "30", label: "Últimos 30 dias" }].concat(months.map(function (label) {
       return { id: label, label: shortMonth(label) };
     })).concat([{ id: "custom", label: "Personalizado" }, { id: "todos", label: "Todos" }]);
