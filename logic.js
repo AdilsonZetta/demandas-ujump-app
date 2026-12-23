@@ -1010,7 +1010,7 @@
       items.push({
         date: when ? formatBR(when) : "",
         month: when ? pad2(when.getMonth() + 1) + "/" + when.getFullYear() : "",
-        name: name || "Sem nome",
+        name: canonicalCampaignName(map.account >= 0 ? cellText(at(map.account)) : "", name || "Sem nome"),
         account: map.account >= 0 ? cellText(at(map.account)) : "",
         type: kind.id,
         typeLabel: kind.label,
@@ -1286,6 +1286,62 @@
     });
   }
 
+  var CAMPAIGN_NAME_ALIASES = [
+    {
+      account: "CA - UjumpPark",
+      display: "Passaporte Mensal e Semanal",
+      names: [
+        "Passaporte Semanal — 14 a 18/12",
+        "Passaporte Semanal - 14 a 18/12",
+        "Passaporte Mensal e Semanal",
+      ],
+      sets: {
+        "passaporte semanal": { id: "pausada", label: "Desativado" },
+        "passaporte mensal completo": { id: "ativa", label: "Ativo" },
+      },
+    },
+  ];
+
+  function canonicalCampaignName(account, name) {
+    var raw = String(name || "").trim() || "Sem nome";
+    var wantedAccount = fold(account);
+    var wantedName = fold(raw);
+    for (var i = 0; i < CAMPAIGN_NAME_ALIASES.length; i++) {
+      var alias = CAMPAIGN_NAME_ALIASES[i];
+      if (fold(alias.account) !== wantedAccount) continue;
+      for (var n = 0; n < alias.names.length; n++) {
+        if (fold(alias.names[n]) === wantedName) return alias.display;
+      }
+    }
+    return raw;
+  }
+
+  function campaignAlias(account, name) {
+    var display = canonicalCampaignName(account, name);
+    var wantedAccount = fold(account);
+    for (var i = 0; i < CAMPAIGN_NAME_ALIASES.length; i++) {
+      var alias = CAMPAIGN_NAME_ALIASES[i];
+      if (fold(alias.account) === wantedAccount && fold(alias.display) === fold(display)) return alias;
+    }
+    return null;
+  }
+
+  function creativeSetStatus(account, campaign, conjunto, explicit) {
+    var folded = fold(explicit);
+    if (folded) {
+      if (folded.indexOf("paus") !== -1 || folded.indexOf("desativ") !== -1 || folded.indexOf("inativ") !== -1) {
+        return { id: "pausada", label: "Desativado" };
+      }
+      if (folded.indexOf("ativ") !== -1 || folded === "on" || folded === "active") {
+        return { id: "ativa", label: "Ativo" };
+      }
+    }
+    var alias = campaignAlias(account, campaign);
+    var known = alias && alias.sets ? alias.sets[fold(conjunto)] : null;
+    if (known) return { id: known.id, label: known.label };
+    return { id: "", label: "" };
+  }
+
   var CREATIVE_PAGES_BASE = "https://adilsonzetta.github.io/demandas-ujump-app/criativos/";
 
   function creativeAssetName(text) {
@@ -1338,6 +1394,10 @@
       updated: find(function (label) { return label.indexOf("atualizado") !== -1; }),
       file: find(function (label) { return label === "arquivo"; }),
       adId: find(function (label) { return label === "anuncio_id" || label === "anuncio id" || label.indexOf("anuncio_id") !== -1; }),
+      conjunto: find(function (label) { return label === "conjunto" || label.indexOf("conjunto") === 0; }),
+      setStatus: find(function (label) {
+        return label === "status_conjunto" || label === "status conjunto" || label.indexOf("status_conjunto") !== -1 || label.indexOf("status do conjunto") !== -1;
+      }),
     };
     if (cols.campaign >= 0) {
       var offsets = { ad: 1, media: 2, mediaUrl: 3, coverUrl: 4, order: 5, updated: 6 };
@@ -1375,9 +1435,13 @@
         var videoFile = creativeAssetName(mediaUrl);
         if (/^v_/i.test(videoFile)) coverUrl = pagesCreativeUrl(videoFile.replace(/^v_/i, "p_").replace(/\.mp4$/i, ".jpg"));
       }
+      var account = map.account >= 0 ? cellText(at(map.account)) : "";
+      var canonical = canonicalCampaignName(account, campaign);
+      var conjunto = map.conjunto >= 0 ? cellText(at(map.conjunto)) : "";
+      var setStatus = creativeSetStatus(account, canonical, conjunto, map.setStatus >= 0 ? cellText(at(map.setStatus)) : "");
       items.push({
-        account: map.account >= 0 ? cellText(at(map.account)) : "",
-        campaign: campaign,
+        account: account,
+        campaign: canonical,
         ad: map.ad >= 0 ? cellText(at(map.ad)) : "",
         media: media,
         mediaUrl: mediaUrl,
@@ -1385,6 +1449,9 @@
         order: order > 0 ? order : index + 1,
         updated: map.updated >= 0 ? rawStamp(at(map.updated)) : "",
         adId: map.adId >= 0 ? cellText(at(map.adId)) : "",
+        conjunto: conjunto,
+        setStatus: setStatus.id,
+        setStatusLabel: setStatus.label,
       });
     });
     return { items: items, headerFound: true };
@@ -1392,9 +1459,9 @@
 
   function creativesForCampaign(items, account, name) {
     var wantedAccount = fold(account);
-    var wantedName = fold(name);
+    var wantedName = fold(canonicalCampaignName(account, name));
     return (items || []).filter(function (item) {
-      return item && fold(item.account) === wantedAccount && fold(item.campaign) === wantedName;
+      return item && fold(item.account) === wantedAccount && fold(canonicalCampaignName(item.account, item.campaign)) === wantedName;
     });
   }
 
@@ -1431,6 +1498,53 @@
       if (ad.media !== "carrossel" && ad.cards.length === 1) ad.media = ad.cards[0].media;
       if (ad.media !== "carrossel" && ad.cards.length > 1) ad.media = "carrossel";
       return ad;
+    });
+  }
+
+  function groupCreativeSets(items) {
+    var list = items || [];
+    var hasConjunto = list.some(function (item) {
+      return item && String(item.conjunto || "").trim();
+    });
+    if (!hasConjunto) {
+      return [{ name: "", status: "", statusLabel: "", ads: groupCreativeAds(list) }];
+    }
+    var map = {};
+    var keys = [];
+    list.forEach(function (item) {
+      if (!item) return;
+      var name = String(item.conjunto || "").trim();
+      var key = fold(name) || "__sem_conjunto__";
+      if (!map[key]) {
+        map[key] = {
+          name: name,
+          status: item.setStatus || "",
+          statusLabel: item.setStatusLabel || "",
+          items: [],
+        };
+        keys.push(key);
+      }
+      map[key].items.push(item);
+      if (!map[key].status && item.setStatus) {
+        map[key].status = item.setStatus;
+        map[key].statusLabel = item.setStatusLabel || "";
+      }
+    });
+    return keys.map(function (key) {
+      var set = map[key];
+      return {
+        name: set.name,
+        status: set.status,
+        statusLabel: set.statusLabel,
+        ads: groupCreativeAds(set.items),
+      };
+    }).sort(function (a, b) {
+      var rank = function (set) {
+        if (set.status === "ativa") return 0;
+        if (!set.status) return 1;
+        return 2;
+      };
+      return rank(a) - rank(b) || String(a.name || "").localeCompare(String(b.name || ""));
     });
   }
 
@@ -1540,8 +1654,10 @@
     parseCreatives: parseCreatives,
     creativeAssetName: creativeAssetName,
     pagesCreativeUrl: pagesCreativeUrl,
+    canonicalCampaignName: canonicalCampaignName,
     creativesForCampaign: creativesForCampaign,
     groupCreativeAds: groupCreativeAds,
+    groupCreativeSets: groupCreativeSets,
     filterCampaigns: filterCampaigns,
     campaignMonths: campaignMonths,
     campaignAccounts: campaignAccounts,

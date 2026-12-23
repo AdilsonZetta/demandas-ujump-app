@@ -1520,6 +1520,22 @@ html.show-splash .splash { display: grid; }
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
+.camp-creative-set + .camp-creative-set { margin-top: 16px; }
+.camp-creative-set-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.camp-creative-set-name {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.camp-creative-set.is-off { opacity: 0.72; }
 .camp-creative + .camp-creative { margin-top: 12px; }
 .camp-creative-head {
   display: flex;
