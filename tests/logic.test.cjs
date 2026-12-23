@@ -704,6 +704,44 @@ function testCreatives() {
   assert.strictEqual(noConjunto.length, 1);
   assert.strictEqual(noConjunto[0].name, "");
   assert.strictEqual(noConjunto[0].ads.length, 1);
+  const salaoSets = L.parseCreatives(campaignTable(
+    ["Conta", "Campanha", "Anuncio", "Tipo_Midia", "Url_Midia", "Url_Capa", "Ordem", "Atualizado_em", "Criativo_Id", "Anuncio_Id", "Arquivo", "Conjunto"],
+    [
+      row(["CA - UjumpPark", "[RESERVA DE EVENTOS] — WHATSAPP - Salão— v2", "Salão 1 — novo", "video", "https://cdn.example/salao.mp4", "https://cdn.example/salao.jpg", 1, "23/12/2026 09:12", "", "ad-1", "salao.mp4", "Salão Segmentado"]),
+      row(["CA - UjumpPark", "[RESERVA DE EVENTOS] — WHATSAPP - Salão— v2", "Salão 2 — novo", "video", "https://cdn.example/salao.mp4", "https://cdn.example/salao.jpg", 1, "23/12/2026 09:12", "", "ad-2", "salao.mp4", "Salão Segmentado"]),
+      row(["CA - UjumpPark", "[RESERVA DE EVENTOS] — WHATSAPP - Salão— v2", "Salão 3 — novo", "video", "https://cdn.example/salao.mp4", "https://cdn.example/salao.jpg", 1, "23/12/2026 09:12", "", "ad-3", "salao.mp4", "Salão Segmentado"]),
+      row(["CA - UjumpPark", "[RESERVA DE EVENTOS] — WHATSAPP - Salão— v2", "Salão 1 — novo", "video", "https://cdn.example/salao.mp4", "https://cdn.example/salao.jpg", 1, "23/12/2026 09:12", "", "ad-4", "salao.mp4", "Salão Segmentado — v2"]),
+      row(["CA - UjumpPark", "[RESERVA DE EVENTOS] — WHATSAPP - Salão— v2", "Salão 2 — novo", "video", "https://cdn.example/salao.mp4", "https://cdn.example/salao.jpg", 1, "23/12/2026 09:12", "", "ad-5", "salao.mp4", "Salão Segmentado — v2"]),
+      row(["CA - UjumpPark", "[RESERVA DE EVENTOS] — WHATSAPP - Salão— v2", "Salão 3 — novo", "video", "https://cdn.example/salao.mp4", "https://cdn.example/salao.jpg", 1, "23/12/2026 09:12", "", "ad-6", "salao.mp4", "Salão Segmentado — v2"]),
+      row(["CA - UjumpPark", "[RESERVA DE EVENTOS] — WHATSAPP - Salão— v2", "Salão 1 — novo", "video", "https://cdn.example/salao.mp4", "https://cdn.example/salao.jpg", 1, "23/12/2026 09:12", "", "ad-7", "salao.mp4", "Salão Segmentado"]),
+    ]
+  ));
+  const salaoGrouped = L.groupCreativeSets(salaoSets.items);
+  assert.strictEqual(salaoGrouped.length, 2);
+  assert.strictEqual(salaoGrouped[0].name, "Salão Segmentado");
+  assert.strictEqual(salaoGrouped[1].name, "Salão Segmentado — v2");
+  assert.deepStrictEqual(salaoGrouped[0].ads.map(function (ad) { return ad.ad; }), [
+    "Salão 1 — novo",
+    "Salão 2 — novo",
+    "Salão 3 — novo",
+  ]);
+  assert.deepStrictEqual(salaoGrouped[1].ads.map(function (ad) { return ad.ad; }), [
+    "Salão 1 — novo",
+    "Salão 2 — novo",
+    "Salão 3 — novo",
+  ]);
+  assert.strictEqual(salaoGrouped[0].ads.length + salaoGrouped[1].ads.length, 6);
+  const mixedFlat = L.groupCreativeAds(salaoSets.items);
+  assert.strictEqual(mixedFlat.length, 6);
+  const emptyConjunto = L.parseCreatives(campaignTable(
+    ["Conta", "Campanha", "Anuncio", "Tipo_Midia", "Url_Midia", "Url_Capa", "Ordem", "Atualizado_em", "Criativo_Id", "Anuncio_Id", "Arquivo", "Conjunto"],
+    [
+      row(["CA - UjumpPark", "Passe Livre", "Feed", "imagem", "https://cdn.example/p.jpg", "", 1, "", "", "same-1", "p.jpg", ""]),
+      row(["CA - UjumpPark", "Passe Livre", "Feed", "imagem", "https://cdn.example/p.jpg", "", 1, "", "", "same-2", "p.jpg", ""]),
+    ]
+  ));
+  assert.strictEqual(L.groupCreativeAds(emptyConjunto.items).length, 1);
+  assert.strictEqual(L.groupCreativeSets(emptyConjunto.items)[0].name, "");
 }
 
 function testCalendar() {
