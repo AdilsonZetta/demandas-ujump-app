@@ -700,6 +700,23 @@ function testCreatives() {
   assert.strictEqual(sets[1].statusLabel, "Desativado");
   assert.strictEqual(sets[1].ads.length, 1);
   assert.strictEqual(sets[0].ads.some(function (ad) { return ad.cards[0].mediaUrl === "https://cdn.example/s1.jpg"; }), false);
+  const monthlyOnly = L.parseCreatives(campaignTable(
+    ["Conta", "Campanha", "Anuncio", "Tipo_Midia", "Url_Midia", "Url_Capa", "Ordem", "Atualizado_em", "Criativo_Id", "Anuncio_Id", "Arquivo", "Conjunto"],
+    [
+      row(["CA - UjumpPark", "Passaporte Mensal e Semanal", "MENSAL 1", "imagem", "https://cdn.example/m1.jpg", "", 1, "", "c1", "a1", "m1.jpg", "Passaporte Mensal Completo"]),
+      row(["CA - UjumpPark", "Passaporte Mensal e Semanal", "MENSAL 2", "imagem", "https://cdn.example/m2.jpg", "", 1, "", "c2", "a2", "m2.jpg", "Passaporte Mensal Completo"]),
+    ]
+  ));
+  const monthlySets = L.groupCreativeSets(monthlyOnly.items, "CA - UjumpPark", "Passaporte Mensal e Semanal");
+  assert.strictEqual(monthlySets.length, 2);
+  assert.strictEqual(monthlySets[0].name, "Passaporte Mensal Completo");
+  assert.strictEqual(monthlySets[0].statusLabel, "Ativo");
+  assert.strictEqual(monthlySets[0].ads.length, 2);
+  assert.strictEqual(monthlySets[1].name, "Passaporte Semanal");
+  assert.strictEqual(monthlySets[1].status, "pausada");
+  assert.strictEqual(monthlySets[1].statusLabel, "Desativado");
+  assert.strictEqual(monthlySets[1].ads.length, 0);
+  assert.ok(monthlySets[0].ads.every(function (ad) { return /^MENSAL/.test(ad.ad); }));
   const noConjunto = L.groupCreativeSets(L.creativesForCampaign(parsed.items, "CA - UjumpPark", "Passe Livre"));
   assert.strictEqual(noConjunto.length, 1);
   assert.strictEqual(noConjunto[0].name, "");

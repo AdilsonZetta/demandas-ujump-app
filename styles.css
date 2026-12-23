@@ -1536,6 +1536,12 @@ html.show-splash .splash { display: grid; }
   line-height: 1.35;
 }
 .camp-creative-set.is-off { opacity: 0.72; }
+.camp-creative-set-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.35;
+}
 .camp-creative + .camp-creative { margin-top: 12px; }
 .camp-creative-head {
   display: flex;

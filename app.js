@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v39";
+  var SHELL_VERSION = "ujump-shell-v40";
   var ATTACH_MAX_BYTES = 50 * 1024 * 1024;
   var ATTACH_ACCEPT = "image/*,application/pdf,video/*";
   var logic = window.UjumpLogic;
@@ -3003,9 +3003,9 @@
     }
     body.appendChild(metrics);
     if (group.status === "ativa") {
-      var sets = logic.groupCreativeSets(logic.creativesForCampaign((state.model && state.model.creatives) || [], group.account, group.name));
-      var hasAds = sets.some(function (set) { return set.ads && set.ads.length; });
-      if (hasAds) body.appendChild(creativePreviewBlock(sets, group));
+      var sets = logic.groupCreativeSets(logic.creativesForCampaign((state.model && state.model.creatives) || [], group.account, group.name), group.account, group.name);
+      var hasSets = sets.some(function (set) { return (set.ads && set.ads.length) || set.name; });
+      if (hasSets) body.appendChild(creativePreviewBlock(sets, group));
     }
     card.appendChild(body);
     return card;
@@ -3125,7 +3125,8 @@
     (sets || []).forEach(function (set) { adCount += (set.ads || []).length; });
     wrap.appendChild(el("p", "camp-creatives-label", adCount === 1 ? "Criativo" : "Criativos"));
     (sets || []).forEach(function (set) {
-      if (!set || !set.ads || !set.ads.length) return;
+      if (!set) return;
+      if ((!set.ads || !set.ads.length) && !set.name) return;
       var section = wrap;
       if (grouped) {
         section = el("div", "camp-creative-set" + (set.status === "pausada" ? " is-off" : ""));
@@ -3134,6 +3135,10 @@
         if (set.statusLabel) setHead.appendChild(el("p", "badge camp-status is-" + (set.status || "outro"), set.statusLabel));
         section.appendChild(setHead);
         wrap.appendChild(section);
+      }
+      if (!set.ads || !set.ads.length) {
+        section.appendChild(el("p", "camp-creative-set-empty", "Nenhum criativo neste conjunto."));
+        return;
       }
       set.ads.forEach(function (ad) {
         var block = el("div", "camp-creative");
