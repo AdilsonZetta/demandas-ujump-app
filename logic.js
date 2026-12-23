@@ -1296,8 +1296,8 @@
         "Passaporte Mensal e Semanal",
       ],
       sets: {
-        "passaporte semanal": { id: "pausada", label: "Desativado" },
-        "passaporte mensal completo": { id: "ativa", label: "Ativo" },
+        "passaporte semanal": { name: "Passaporte Semanal", id: "pausada", label: "Desativado" },
+        "passaporte mensal completo": { name: "Passaporte Mensal Completo", id: "ativa", label: "Ativo" },
       },
     },
   ];
@@ -1502,12 +1502,14 @@
     });
   }
 
-  function groupCreativeSets(items) {
+  function groupCreativeSets(items, account, campaign) {
     var list = items || [];
+    var sample = list.filter(Boolean)[0] || {};
+    var alias = campaignAlias(account || sample.account, campaign || sample.campaign);
     var hasConjunto = list.some(function (item) {
       return item && String(item.conjunto || "").trim();
     });
-    if (!hasConjunto) {
+    if (!hasConjunto && !(alias && alias.sets)) {
       return [{ name: "", status: "", statusLabel: "", ads: groupCreativeAds(list) }];
     }
     var map = {};
@@ -1531,6 +1533,19 @@
         map[key].statusLabel = item.setStatusLabel || "";
       }
     });
+    if (alias && alias.sets) {
+      Object.keys(alias.sets).forEach(function (key) {
+        if (map[key]) return;
+        var known = alias.sets[key];
+        map[key] = {
+          name: known.name || key,
+          status: known.id || "",
+          statusLabel: known.label || "",
+          items: [],
+        };
+        keys.push(key);
+      });
+    }
     return keys.map(function (key) {
       var set = map[key];
       return {
@@ -1539,6 +1554,8 @@
         statusLabel: set.statusLabel,
         ads: groupCreativeAds(set.items),
       };
+    }).filter(function (set) {
+      return set.name || (set.ads && set.ads.length);
     }).sort(function (a, b) {
       var rank = function (set) {
         if (set.status === "ativa") return 0;
