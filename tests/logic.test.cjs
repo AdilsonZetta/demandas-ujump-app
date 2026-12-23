@@ -184,6 +184,18 @@ async function testLiveSheet() {
         assert.strictEqual(L.fold(other.campaign), L.fold(item.campaign));
       });
     });
+    const passaporte = L.campaignGroups(campaignsLive.items).filter(function (group) {
+      return group.account === "CA - UjumpPark" && /passaporte (semanal|mensal)/i.test(group.name);
+    });
+    assert.ok(passaporte.length <= 1, "Passaporte antigo e novo viraram duas campanhas");
+    if (passaporte.length) {
+      assert.strictEqual(passaporte[0].name, "Passaporte Mensal e Semanal");
+      assert.ok(L.creativesForCampaign(creativesLive.items, "CA - UjumpPark", "Passaporte Semanal — 14 a 18/12").length > 0);
+      assert.strictEqual(
+        L.creativesForCampaign(creativesLive.items, "CA - UjumpPark", "Passaporte Mensal e Semanal").length,
+        L.creativesForCampaign(creativesLive.items, "CA - UjumpPark", "Passaporte Semanal — 14 a 18/12").length
+      );
+    }
     const mixedEvento = L.campaignGroups(campaignsLive.items).filter(function (group) {
       return L.fold(group.name) === "evento";
     });
@@ -653,6 +665,45 @@ function testCreatives() {
   ));
   assert.strictEqual(hosted.items[0].mediaUrl, "https://adilsonzetta.github.io/demandas-ujump-app/criativos/v_b0eade052b0b.mp4");
   assert.strictEqual(hosted.items[0].coverUrl, "https://adilsonzetta.github.io/demandas-ujump-app/criativos/p_b0eade052b0b.jpg");
+  assert.strictEqual(L.canonicalCampaignName("CA - UjumpPark", "Passaporte Semanal — 14 a 18/12"), "Passaporte Mensal e Semanal");
+  assert.strictEqual(L.canonicalCampaignName("CA - UjumpPark", "Passaporte Mensal e Semanal"), "Passaporte Mensal e Semanal");
+  assert.strictEqual(L.canonicalCampaignName("CA4", "Passaporte Semanal — 14 a 18/12"), "Passaporte Semanal — 14 a 18/12");
+  const renamed = L.parseCampaigns(campaignTable(
+    ["Data", "Conta", "Campanha", "Tipo", "Status", "Investimento", "Impressoes", "Alcance", "Cliques", "Vendas", "Receita", "Leads_WhatsApp", "Atualizado_em"],
+    [
+      row(["14/12/2026", "CA - UjumpPark", "Passaporte Semanal — 14 a 18/12", "Vendas", "Ativa", 40, 100, 80, 10, 1, 80, 0, "23/12/2026 09:00"]),
+      row(["15/12/2026", "CA - UjumpPark", "Passaporte Mensal e Semanal", "Vendas", "Ativa", 60, 120, 90, 12, 2, 160, 0, "23/12/2026 09:00"]),
+    ]
+  ));
+  assert.strictEqual(renamed.items[0].name, "Passaporte Mensal e Semanal");
+  assert.strictEqual(renamed.items[1].name, "Passaporte Mensal e Semanal");
+  assert.strictEqual(L.campaignGroups(renamed.items).length, 1);
+  assert.strictEqual(L.campaignGroups(renamed.items)[0].spend, 100);
+  const conjuntos = L.parseCreatives(campaignTable(
+    ["Conta", "Campanha", "Anuncio", "Tipo_Midia", "Url_Midia", "Url_Capa", "Ordem", "Atualizado_em", "Criativo_Id", "Anuncio_Id", "Arquivo", "Conjunto"],
+    [
+      row(["CA - UjumpPark", "Passaporte Semanal — 14 a 18/12", "MENSAL 1", "imagem", "https://cdn.example/m1.jpg", "", 1, "23/12/2026 09:00", "c1", "a1", "m1.jpg", "Passaporte Mensal Completo"]),
+      row(["CA - UjumpPark", "Passaporte Mensal e Semanal", "SEMANAL 1", "imagem", "https://cdn.example/s1.jpg", "", 1, "23/12/2026 09:00", "c2", "a2", "s1.jpg", "Passaporte Semanal"]),
+      row(["CA - UjumpPark", "Passaporte Mensal e Semanal", "MENSAL 2", "imagem", "https://cdn.example/m2.jpg", "", 1, "23/12/2026 09:00", "c3", "a3", "m2.jpg", "Passaporte Mensal Completo"]),
+    ]
+  ));
+  const matchedPassaporte = L.creativesForCampaign(conjuntos.items, "CA - UjumpPark", "Passaporte Semanal — 14 a 18/12");
+  assert.strictEqual(matchedPassaporte.length, 3);
+  assert.ok(matchedPassaporte.every(function (item) { return item.campaign === "Passaporte Mensal e Semanal"; }));
+  const sets = L.groupCreativeSets(matchedPassaporte);
+  assert.strictEqual(sets.length, 2);
+  assert.strictEqual(sets[0].name, "Passaporte Mensal Completo");
+  assert.strictEqual(sets[0].status, "ativa");
+  assert.strictEqual(sets[0].ads.length, 2);
+  assert.strictEqual(sets[1].name, "Passaporte Semanal");
+  assert.strictEqual(sets[1].status, "pausada");
+  assert.strictEqual(sets[1].statusLabel, "Desativado");
+  assert.strictEqual(sets[1].ads.length, 1);
+  assert.strictEqual(sets[0].ads.some(function (ad) { return ad.cards[0].mediaUrl === "https://cdn.example/s1.jpg"; }), false);
+  const noConjunto = L.groupCreativeSets(L.creativesForCampaign(parsed.items, "CA - UjumpPark", "Passe Livre"));
+  assert.strictEqual(noConjunto.length, 1);
+  assert.strictEqual(noConjunto[0].name, "");
+  assert.strictEqual(noConjunto[0].ads.length, 1);
 }
 
 function testCalendar() {

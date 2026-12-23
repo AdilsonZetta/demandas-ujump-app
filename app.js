@@ -6,7 +6,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v37";
+  var SHELL_VERSION = "ujump-shell-v38";
   var ATTACH_MAX_BYTES = 50 * 1024 * 1024;
   var ATTACH_ACCEPT = "image/*,application/pdf,video/*";
   var logic = window.UjumpLogic;
@@ -3003,8 +3003,9 @@
     }
     body.appendChild(metrics);
     if (group.status === "ativa") {
-      var ads = logic.groupCreativeAds(logic.creativesForCampaign((state.model && state.model.creatives) || [], group.account, group.name));
-      if (ads.length) body.appendChild(creativePreviewBlock(ads, group));
+      var sets = logic.groupCreativeSets(logic.creativesForCampaign((state.model && state.model.creatives) || [], group.account, group.name));
+      var hasAds = sets.some(function (set) { return set.ads && set.ads.length; });
+      if (hasAds) body.appendChild(creativePreviewBlock(sets, group));
     }
     card.appendChild(body);
     return card;
@@ -3117,30 +3118,45 @@
     return frame;
   }
 
-  function creativePreviewBlock(ads, group) {
+  function creativePreviewBlock(sets, group) {
     var wrap = el("div", "camp-creatives");
-    wrap.appendChild(el("p", "camp-creatives-label", ads.length === 1 ? "Criativo" : "Criativos"));
-    ads.forEach(function (ad) {
-      var block = el("div", "camp-creative");
-      var head = el("div", "camp-creative-head");
-      head.appendChild(el("p", "camp-creative-name", ad.ad || group.name));
-      head.appendChild(el("p", "badge camp-creative-kind", creativeKindLabel(ad.media)));
-      block.appendChild(head);
-      var title = (ad.ad || group.name) + " · " + creativeKindLabel(ad.media);
-      if (ad.media === "carrossel" || ad.cards.length > 1) {
-        var rail = el("div", "camp-carousel");
-        rail.setAttribute("role", "list");
-        ad.cards.forEach(function (card, index) {
-          var slide = el("div", "camp-carousel-card");
-          slide.setAttribute("role", "listitem");
-          slide.appendChild(creativeMediaNode(card, ad.media, title + " · " + (index + 1)));
-          rail.appendChild(slide);
-        });
-        block.appendChild(rail);
-      } else {
-        block.appendChild(creativeMediaNode(ad.cards[0], ad.media, title));
+    var grouped = (sets || []).some(function (set) { return set && set.name; });
+    var adCount = 0;
+    (sets || []).forEach(function (set) { adCount += (set.ads || []).length; });
+    wrap.appendChild(el("p", "camp-creatives-label", adCount === 1 ? "Criativo" : "Criativos"));
+    (sets || []).forEach(function (set) {
+      if (!set || !set.ads || !set.ads.length) return;
+      var section = wrap;
+      if (grouped) {
+        section = el("div", "camp-creative-set" + (set.status === "pausada" ? " is-off" : ""));
+        var setHead = el("div", "camp-creative-set-head");
+        setHead.appendChild(el("p", "camp-creative-set-name", set.name || "Sem conjunto"));
+        if (set.statusLabel) setHead.appendChild(el("p", "badge camp-status is-" + (set.status || "outro"), set.statusLabel));
+        section.appendChild(setHead);
+        wrap.appendChild(section);
       }
-      wrap.appendChild(block);
+      set.ads.forEach(function (ad) {
+        var block = el("div", "camp-creative");
+        var head = el("div", "camp-creative-head");
+        head.appendChild(el("p", "camp-creative-name", ad.ad || group.name));
+        head.appendChild(el("p", "badge camp-creative-kind", creativeKindLabel(ad.media)));
+        block.appendChild(head);
+        var title = (ad.ad || group.name) + " · " + creativeKindLabel(ad.media);
+        if (ad.media === "carrossel" || ad.cards.length > 1) {
+          var rail = el("div", "camp-carousel");
+          rail.setAttribute("role", "list");
+          ad.cards.forEach(function (card, index) {
+            var slide = el("div", "camp-carousel-card");
+            slide.setAttribute("role", "listitem");
+            slide.appendChild(creativeMediaNode(card, ad.media, title + " · " + (index + 1)));
+            rail.appendChild(slide);
+          });
+          block.appendChild(rail);
+        } else {
+          block.appendChild(creativeMediaNode(ad.cards[0], ad.media, title));
+        }
+        section.appendChild(block);
+      });
     });
     return wrap;
   }
