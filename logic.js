@@ -1337,6 +1337,7 @@
       order: find(function (label) { return label === "ordem"; }),
       updated: find(function (label) { return label.indexOf("atualizado") !== -1; }),
       file: find(function (label) { return label === "arquivo"; }),
+      adId: find(function (label) { return label === "anuncio_id" || label === "anuncio id" || label.indexOf("anuncio_id") !== -1; }),
     };
     if (cols.campaign >= 0) {
       var offsets = { ad: 1, media: 2, mediaUrl: 3, coverUrl: 4, order: 5, updated: 6 };
@@ -1383,37 +1384,52 @@
         coverUrl: coverUrl,
         order: order > 0 ? order : index + 1,
         updated: map.updated >= 0 ? rawStamp(at(map.updated)) : "",
+        adId: map.adId >= 0 ? cellText(at(map.adId)) : "",
       });
     });
     return { items: items, headerFound: true };
   }
 
   function creativesForCampaign(items, account, name) {
-    var wantedAccount = String(account || "");
-    var wantedName = String(name || "");
+    var wantedAccount = fold(account);
+    var wantedName = fold(name);
     return (items || []).filter(function (item) {
-      return item && item.account === wantedAccount && item.campaign === wantedName;
+      return item && fold(item.account) === wantedAccount && fold(item.campaign) === wantedName;
     });
   }
 
   function groupCreativeAds(items) {
     var map = {};
     var keys = [];
+    var seenFiles = {};
     (items || []).forEach(function (item, index) {
-      var key = item.ad ? item.ad : "#" + index;
+      if (!item) return;
+      var carousel = item.media === "carrossel";
+      var fileKey = fold(item.ad) + "\n" + String(item.mediaUrl || "");
+      if (!carousel && item.mediaUrl && seenFiles[fileKey]) return;
+      if (!carousel && item.mediaUrl) seenFiles[fileKey] = true;
+      var key;
+      if (carousel) key = "c:" + (item.adId || item.ad || ("#" + index));
+      else if (item.adId) key = "a:" + item.adId;
+      else key = "a:" + (item.ad || "") + "\n" + (item.mediaUrl || "") + "\n" + index;
       if (!map[key]) {
         map[key] = { ad: item.ad || "", media: item.media, cards: [] };
         keys.push(key);
       }
+      var already = map[key].cards.some(function (card) {
+        return card.mediaUrl && card.mediaUrl === item.mediaUrl;
+      });
+      if (already) return;
       map[key].cards.push(item);
-      if (item.media === "carrossel" || map[key].cards.length > 1) map[key].media = "carrossel";
+      if (carousel) map[key].media = "carrossel";
     });
     return keys.map(function (key) {
       var ad = map[key];
       ad.cards = ad.cards.slice().sort(function (a, b) {
         return (a.order || 0) - (b.order || 0);
       });
-      if (ad.cards.length === 1 && ad.cards[0].media !== "carrossel") ad.media = ad.cards[0].media;
+      if (ad.media !== "carrossel" && ad.cards.length === 1) ad.media = ad.cards[0].media;
+      if (ad.media !== "carrossel" && ad.cards.length > 1) ad.media = "carrossel";
       return ad;
     });
   }

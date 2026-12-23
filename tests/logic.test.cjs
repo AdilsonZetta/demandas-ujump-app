@@ -167,7 +167,32 @@ async function testLiveSheet() {
   assert.strictEqual(books.due, Math.round(books.credits * 30 * 100) / 100);
   const creativesLive = L.parseCreatives(await load("Criativos"));
   if (!creativesLive.headerFound) assert.deepStrictEqual(creativesLive.items, []);
-  else assert.ok(Array.isArray(creativesLive.items));
+  else {
+    assert.ok(Array.isArray(creativesLive.items));
+    const campaignsLive = L.parseCampaigns(await load("Campanhas"));
+    const campaignKeys = {};
+    L.campaignGroups(campaignsLive.items).forEach(function (group) {
+      campaignKeys[L.fold(group.account) + "\n" + L.fold(group.name)] = true;
+    });
+    creativesLive.items.forEach(function (item) {
+      const key = L.fold(item.account) + "\n" + L.fold(item.campaign);
+      assert.ok(campaignKeys[key], "criativo sem campanha: " + item.account + " | " + item.campaign);
+      const matched = L.creativesForCampaign(creativesLive.items, item.account, item.campaign);
+      assert.ok(matched.indexOf(item) !== -1);
+      matched.forEach(function (other) {
+        assert.strictEqual(L.fold(other.account), L.fold(item.account));
+        assert.strictEqual(L.fold(other.campaign), L.fold(item.campaign));
+      });
+    });
+    const mixedEvento = L.campaignGroups(campaignsLive.items).filter(function (group) {
+      return L.fold(group.name) === "evento";
+    });
+    mixedEvento.forEach(function (group) {
+      L.creativesForCampaign(creativesLive.items, group.account, group.name).forEach(function (item) {
+        assert.strictEqual(item.account, group.account);
+      });
+    });
+  }
   const pay = L.parsePayments(await load("Pagamentos"));
   assert.strictEqual(pay.headerFound, true);
   const pg = pay.items.filter(function (item) { return item.id === "PG-01"; })[0];
@@ -588,6 +613,25 @@ function testCreatives() {
   assert.strictEqual(video[0].coverUrl, "https://cdn.example/v.jpg");
   assert.strictEqual(L.creativesForCampaign(parsed.items, "CA5", "Evento").length, 0);
   assert.strictEqual(L.creativesForCampaign(parsed.items, "CA - UjumpPark", "Evento").length, 0);
+  assert.strictEqual(L.creativesForCampaign(parsed.items, "ca - ujumppark", "férias ujump — carrossel").length, 2);
+  const sameName = L.parseCreatives(campaignTable(
+    ["Conta", "Campanha", "Anuncio", "Tipo_Midia", "Url_Midia", "Url_Capa", "Ordem", "Atualizado_em", "Criativo_Id", "Anuncio_Id"],
+    [
+      row(["CA4", "Evento", "ADS 1", "video", "https://cdn.example/one.mp4", "https://cdn.example/one.jpg", 1, "22/12/2026 10:00", "1", "ad-1"]),
+      row(["CA4", "Evento", "ADS 1", "video", "https://cdn.example/two.mp4", "https://cdn.example/two.jpg", 1, "22/12/2026 10:00", "2", "ad-2"]),
+      row(["CA4", "Evento", "ADS 1", "video", "https://cdn.example/one.mp4", "https://cdn.example/one.jpg", 1, "22/12/2026 10:00", "3", "ad-3"]),
+      row(["CA3 - Ujump", "Evento", "ADS 1", "video", "https://cdn.example/other.mp4", "https://cdn.example/other.jpg", 1, "22/12/2026 10:00", "4", "ad-4"]),
+    ]
+  ));
+  const ca4 = L.groupCreativeAds(L.creativesForCampaign(sameName.items, "CA4", "Evento"));
+  assert.strictEqual(L.creativesForCampaign(sameName.items, "CA4", "Evento").length, 3);
+  assert.strictEqual(L.creativesForCampaign(sameName.items, "CA3 - Ujump", "Evento").length, 1);
+  assert.strictEqual(ca4.length, 2);
+  assert.deepStrictEqual(ca4.map(function (ad) { return ad.media; }), ["video", "video"]);
+  assert.deepStrictEqual(ca4.map(function (ad) { return ad.cards[0].mediaUrl; }), [
+    "https://cdn.example/one.mp4",
+    "https://cdn.example/two.mp4",
+  ]);
   const wiped = L.parseCreatives(campaignTable(
     ["Conta", "Campanha", "Anuncio", "Tipo_Midia", "Url_Midia", "Url_Capa", "", "Atualizado_em"],
     [row(["CA - UjumpPark", "Passe Livre", "Feed", "imagem", "https://cdn.example/p.webp", "", 3, "22/12/2026 10:00"])]
