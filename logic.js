@@ -1472,13 +1472,14 @@
     (items || []).forEach(function (item, index) {
       if (!item) return;
       var carousel = item.media === "carrossel";
-      var fileKey = fold(item.ad) + "\n" + String(item.mediaUrl || "");
+      var setKey = fold(item.conjunto);
+      var fileKey = setKey + "\n" + fold(item.ad) + "\n" + String(item.mediaUrl || "");
       if (!carousel && item.mediaUrl && seenFiles[fileKey]) return;
       if (!carousel && item.mediaUrl) seenFiles[fileKey] = true;
       var key;
-      if (carousel) key = "c:" + (item.adId || item.ad || ("#" + index));
-      else if (item.adId) key = "a:" + item.adId;
-      else key = "a:" + (item.ad || "") + "\n" + (item.mediaUrl || "") + "\n" + index;
+      if (carousel) key = "c:" + setKey + ":" + (item.adId || item.ad || ("#" + index));
+      else if (item.adId) key = "a:" + setKey + ":" + item.adId;
+      else key = "a:" + setKey + "\n" + (item.ad || "") + "\n" + (item.mediaUrl || "") + "\n" + index;
       if (!map[key]) {
         map[key] = { ad: item.ad || "", media: item.media, cards: [] };
         keys.push(key);
