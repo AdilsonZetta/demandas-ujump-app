@@ -2,11 +2,12 @@
   "use strict";
 
   var SHEET_ID = "1ShHyseBI4PANomqr2oaHipg-GZYTsfbM4gBuggFmeZ4";
+  var CAMPAIGN_SHEET_GID = "1396541044";
   var DATA_CACHE = "ujump-data-v1";
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v40";
+  var SHELL_VERSION = "ujump-shell-v41";
   var ATTACH_MAX_BYTES = 50 * 1024 * 1024;
   var ATTACH_ACCEPT = "image/*,application/pdf,video/*";
   var logic = window.UjumpLogic;
@@ -126,6 +127,36 @@
       script.src = sheetUrl(name, options);
       document.head.appendChild(script);
     });
+  }
+
+  // Lê a aba Campanhas pela exportação CSV, que preserva números gravados como texto.
+  // O gviz tipa Investimento, Cliques etc. como número e devolve vazio nessas células.
+  function loadCampaignCsv() {
+    if (typeof fetch !== "function") return Promise.reject(new Error("fetch indisponível"));
+    var url =
+      "https://docs.google.com/spreadsheets/d/" +
+      SHEET_ID +
+      "/export?format=csv&gid=" +
+      CAMPAIGN_SHEET_GID +
+      "&t=" +
+      Date.now();
+    var controller = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = setTimeout(function () {
+      if (controller) controller.abort();
+    }, 20000);
+    return fetch(url, { cache: "no-store", signal: controller ? controller.signal : undefined })
+      .then(function (response) {
+        if (!response.ok) throw new Error("A planilha não retornou as campanhas.");
+        return response.text();
+      })
+      .then(function (text) {
+        var table = logic.campaignTableFromCsv(text);
+        if (!table) throw new Error("A aba Campanhas veio em formato inesperado.");
+        return table;
+      })
+      .finally(function () {
+        clearTimeout(timer);
+      });
   }
 
   function modelKey() {
@@ -277,9 +308,16 @@
     }
     var campaignTable = null;
     try {
-      campaignTable = await loadSheet("Campanhas");
+      campaignTable = await loadCampaignCsv();
     } catch (e) {
       campaignTable = null;
+    }
+    if (!campaignTable) {
+      try {
+        campaignTable = await loadSheet("Campanhas");
+      } catch (e) {
+        campaignTable = null;
+      }
     }
     var creativeTable = null;
     try {

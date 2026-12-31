@@ -984,6 +984,70 @@
     return pad(Number(dateOnly[1])) + "/" + pad(Number(dateOnly[2]));
   }
 
+  // A exportação CSV da planilha mantém números gravados como texto ("10,62"),
+  // que o gviz descarta por tipar as colunas de métricas como número.
+  function parseCsvRows(text) {
+    var rows = [];
+    var row = [];
+    var field = "";
+    var quoted = false;
+    var raw = String(text || "").replace(/^\uFEFF/, "");
+    for (var i = 0; i < raw.length; i++) {
+      var ch = raw.charAt(i);
+      if (quoted) {
+        if (ch === '"') {
+          if (raw.charAt(i + 1) === '"') {
+            field += '"';
+            i++;
+          } else {
+            quoted = false;
+          }
+        } else {
+          field += ch;
+        }
+      } else if (ch === '"' && field === "") {
+        quoted = true;
+      } else if (ch === ",") {
+        row.push(field);
+        field = "";
+      } else if (ch === "\n" || ch === "\r") {
+        if (ch === "\r" && raw.charAt(i + 1) === "\n") i++;
+        row.push(field);
+        rows.push(row);
+        row = [];
+        field = "";
+      } else {
+        field += ch;
+      }
+    }
+    if (field !== "" || row.length) {
+      row.push(field);
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  function campaignTableFromCsv(text) {
+    var rows = parseCsvRows(text).filter(function (cells) {
+      return cells.some(function (value) { return String(value).trim() !== ""; });
+    });
+    if (!rows.length) return null;
+    var header = rows[0].map(function (label) { return String(label).trim(); });
+    var folded = header.map(fold);
+    if (folded.indexOf("campanha") === -1 || folded.indexOf("data") === -1) return null;
+    return {
+      cols: header.map(function (label) { return { label: label }; }),
+      rows: rows.slice(1).map(function (cells) {
+        return {
+          c: header.map(function (_, index) {
+            var value = cells[index];
+            return value == null || value === "" ? null : { v: value };
+          }),
+        };
+      }),
+    };
+  }
+
   function parseCampaigns(table) {
     var headers = ((table && table.cols) || []).map(function (col) {
       return col && col.label ? String(col.label).trim() : "";
@@ -1669,6 +1733,7 @@
     formatBRL: formatBRL,
     formatRatio: formatRatio,
     parseCampaigns: parseCampaigns,
+    campaignTableFromCsv: campaignTableFromCsv,
     parseCreatives: parseCreatives,
     creativeAssetName: creativeAssetName,
     pagesCreativeUrl: pagesCreativeUrl,
