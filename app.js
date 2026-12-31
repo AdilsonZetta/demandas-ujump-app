@@ -7,7 +7,7 @@
   var CALLBACK = "__ujumpGviz";
   var POLL_MS = 18000;
   var UPDATE_MS = 60000;
-  var SHELL_VERSION = "ujump-shell-v41";
+  var SHELL_VERSION = "ujump-shell-v42";
   var ATTACH_MAX_BYTES = 50 * 1024 * 1024;
   var ATTACH_ACCEPT = "image/*,application/pdf,video/*";
   var logic = window.UjumpLogic;
@@ -3036,7 +3036,7 @@
       add("Leads WhatsApp", formatCount(group.leads));
       add("Custo por lead", moneyOrDash(group.cpl));
     } else {
-      add("Alcance", formatCount(group.reach));
+      add("Alcance (soma dos dias)", formatCount(group.reach));
       add("CPC", moneyOrDash(group.cpc));
     }
     body.appendChild(metrics);
@@ -3348,7 +3348,7 @@
       els.list.appendChild(el("p", "camp-active-note", "Resumo, gráfico e lista mostram só as campanhas ativas."));
     }
     var summary = logic.campaignSummary(rows);
-    var audienceLabel = summary.reach > 0 ? "Alcance" : "Impressões";
+    var audienceLabel = summary.reach > 0 ? "Alcance (soma dos dias)" : "Impressões";
     var audience = summary.reach > 0 ? summary.reach : summary.impressions;
     els.list.appendChild(campaignBlock("Resumo geral", "camp-block", [
       ["Investimento", logic.formatBRL(summary.spend)],
@@ -3359,7 +3359,7 @@
       if (!type || type === "todos") return "camp-block";
       return "camp-block " + (type === id ? "is-on" : "is-dim");
     }
-    var engageLabel = summary.engageReach > 0 ? "Alcance" : "Impressões";
+    var engageLabel = summary.engageReach > 0 ? "Alcance (soma dos dias)" : "Impressões";
     var engageAudience = summary.engageReach > 0 ? summary.engageReach : summary.engageImpressions;
     var split = el("div", "camp-split");
     split.appendChild(campaignBlock("Vendas (Site de compra)", tone("vendas"), [
